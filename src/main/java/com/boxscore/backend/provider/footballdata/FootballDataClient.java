@@ -1,0 +1,113 @@
+package com.boxscore.backend.provider.footballdata;
+
+import java.io.IOException;
+import java.net.URI;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriBuilder;
+
+/** Provider transport only: path/query/header handling and safe error classification. */
+@Component
+public class FootballDataClient {
+    private static final Logger log = LoggerFactory.getLogger(FootballDataClient.class);
+    private final RestClient client;
+    private final String apiKey;
+
+    public FootballDataClient(RestClient.Builder builder,
+            @Value("${football.api-url:https://api.football-data.org/v4}") String baseUrl,
+            @Value("${football.connect-timeout:PT3S}") java.time.Duration connectTimeout,
+            @Value("${football.response-timeout:PT8S}") java.time.Duration responseTimeout,
+            @Value("${FOOTBALL_API_KEY:}") String apiKey) {
+        var requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(connectTimeout);
+        requestFactory.setReadTimeout(responseTimeout);
+        this.client = builder.baseUrl(baseUrl).requestFactory(requestFactory).build();
+        this.apiKey = apiKey;
+        log.info("STARTUP_STAGE=football_api_initialized baseUrl={} apiKeyConfigured={}", baseUrl, !apiKey.isBlank());
+    }
+
+    FootballDataClient(RestClient client, String apiKey) {
+        this.client = client;
+        this.apiKey = apiKey;
+    }
+
+    public String getCompetitionStandings(String code) { return get("/competitions/{code}/standings", Map.of(), code); }
+    public String getCompetitionMatches(String code, String dateFrom, String dateTo) {
+        var query = new java.util.LinkedHashMap<String, String>();
+        add(query, "dateFrom", dateFrom); add(query, "dateTo", dateTo);
+        return get("/competitions/{code}/matches", query, code);
+    }
+    public String getMatch(long id) { return get("/matches/{id}", Map.of(), id); }
+    public String getTeam(long id) { return get("/teams/{id}", Map.of(), id); }
+    public String getTeamMatches(long id) { return get("/teams/{id}/matches", Map.of(), id); }
+    public String getTeams(String name) {
+        var query = new java.util.LinkedHashMap<String, String>(); add(query, "name", name);
+        return get("/teams", query);
+    }
+
+    private String get(String path, Map<String, String> query, Object... variables) {
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new FootballDataError(FootballDataError.Kind.AUTHENTICATION, 503,
+                    "Football-Data.org credentials are not configured.", null);
+        }
+        try {
+            return client.get()
+                    .uri(builder -> buildUri(builder, path, query, variables))
+                    .header("X-Auth-Token", apiKey)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .onStatus(HttpStatusCode::isError, (request, response) -> {
+                        int status = response.getStatusCode().value();
+                        FootballDataError.Kind kind = classify(status);
+                        // Do not read or log upstream body; providers may echo sensitive request context.
+                        throw new FootballDataError(kind, status, safeMessage(kind), null);
+                    })
+                    .body(String.class);
+        } catch (FootballDataError error) {
+            throw error;
+        } catch (ResourceAccessException exception) {
+            throw new FootballDataError(FootballDataError.Kind.NETWORK, 0,
+                    "Football-Data.org could not be reached.", exception);
+        } catch (org.springframework.web.client.RestClientException exception) {
+            throw new FootballDataError(FootballDataError.Kind.NETWORK, 0,
+                    "Football-Data.org request failed.", exception);
+        }
+    }
+
+    private static URI buildUri(UriBuilder builder, String path, Map<String, String> query, Object... variables) {
+        UriBuilder uri = builder.path(path);
+        query.forEach(uri::queryParam);
+        return uri.build(variables);
+    }
+
+    private static void add(Map<String, String> query, String key, String value) {
+        if (value != null && !value.isBlank()) query.put(key, value);
+    }
+
+    private static FootballDataError.Kind classify(int status) {
+        if (status == 401) return FootballDataError.Kind.AUTHENTICATION;
+        if (status == 403) return FootballDataError.Kind.ENTITLEMENT;
+        if (status == 429) return FootballDataError.Kind.RATE_LIMIT;
+        if (status >= 500) return FootballDataError.Kind.UPSTREAM;
+        return FootballDataError.Kind.UPSTREAM;
+    }
+
+    private static String safeMessage(FootballDataError.Kind kind) {
+        return switch (kind) {
+            case AUTHENTICATION -> "Football-Data.org rejected authentication.";
+            case ENTITLEMENT -> "Football-Data.org denied access to this resource.";
+            case RATE_LIMIT -> "Football-Data.org rate limit was reached.";
+            default -> "Football-Data.org returned an upstream error.";
+        };
+    }
+}

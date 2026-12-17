@@ -28,10 +28,14 @@ public class StartupDiagnostics implements ApplicationRunner {
         log.info("ACTIVE_PROFILES={}", String.join(",", environment.getActiveProfiles()));
         log.info("FOOTBALL_API_KEY_EXISTS={}", valueExists(environment.getProperty("FOOTBALL_API_KEY")));
         log.info("BACKEND_SECRET_EXISTS={}", valueExists(environment.getProperty("BACKEND_SECRET")));
-        log.info("DATABASE_URL_EXISTS={}", valueExists(environment.getProperty("DATABASE_URL")));
-        log.info("SPRING_DATASOURCE_URL_EXISTS={}", valueExists(environment.getProperty("SPRING_DATASOURCE_URL")));
+        log.info("SPRING_DATASOURCE_URL_CONFIGURED={}",
+                valueExists(environment.getProperty("SPRING_DATASOURCE_URL")));
+        log.info("SPRING_DATASOURCE_USERNAME_CONFIGURED={}",
+                valueExists(environment.getProperty("SPRING_DATASOURCE_USERNAME")));
+        log.info("SPRING_DATASOURCE_PASSWORD_CONFIGURED={}",
+                valueExists(environment.getProperty("SPRING_DATASOURCE_PASSWORD")));
         log.info("===========================");
-        log.info("DATABASE_CONFIGURATION=disabled; this application does not use PostgreSQL");
+        log.info("DATABASE_CONFIGURATION=PostgreSQL JDBC; startup connectivity check enabled");
     }
 
     @EventListener

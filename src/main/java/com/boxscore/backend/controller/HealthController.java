@@ -8,23 +8,39 @@ import java.util.function.Supplier;
 
 import com.boxscore.backend.service.FootballDataService;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.boxscore.backend.database.DatabaseReadinessService;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@Profile({"api", "default"})
 public class HealthController {
 
     private final FootballDataService footballDataService;
+    private final DatabaseReadinessService databaseReadinessService;
 
-    public HealthController(FootballDataService footballDataService) {
+    public HealthController(
+            FootballDataService footballDataService,
+            DatabaseReadinessService databaseReadinessService) {
         this.footballDataService = footballDataService;
+        this.databaseReadinessService = databaseReadinessService;
     }
 
     @GetMapping("/health")
     public Map<String, String> readiness() {
         return Map.of("status", "UP");
+    }
+
+    @GetMapping("/ready")
+    public ResponseEntity<Map<String, String>> databaseReadiness() {
+        if (databaseReadinessService.isDatabaseConnectionReady()) {
+            return ResponseEntity.ok(Map.of("status", "UP", "databaseConnectivity", "UP"));
+        }
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(Map.of("status", "DOWN", "databaseConnectivity", "DOWN"));
     }
 
     @GetMapping("/api/health")
