@@ -2,57 +2,112 @@
 
 ## Result
 
-**`GATE 2 INCOMPLETE — IMPLEMENTED; DATABASE AND AUTHENTICATED CATALOG VERIFICATION BLOCKED`**
+**OPEN — PROVIDER, BOOTSTRAP, AND LOCAL SHARED REQUEST GOVERNANCE VERIFIED; PRODUCTION DATABASE PREFLIGHT REMAINS**
 
-The controlled bootstrap implementation and unit tests compile and pass. Gate 2 has not passed: the PostgreSQL/Testcontainers integration suite could not execute because Docker access to `\\.\pipe\docker_engine` is denied in this PowerShell process, and no local PostgreSQL server tools are installed. No authenticated Football-Data.org catalogue snapshot was supplied, so no real current-season/provider season IDs, dates, or account entitlements could be verified. No production/provider calls were made and no identifiers were invented.
+Account and authenticated API evidence establish access to all five approved competitions and their current-season IDs and dates. The provider did not supply season names; the application derives `2026/27` from dates. All 19 catalogue and 5 shared-limiter PostgreSQL 17/Testcontainers integration tests and all 66 tests in the full Maven suite passed with no skips. No production database was contacted and no production catalogue records were created.
 
-## Implementation
+Gate 2 remains open pending target-database identity/reference preflight and verification that production runtime roles can use the V4 request-log table for shared limiting. No production database or grants were inspected.
 
-- `CatalogBootstrap` accepts an explicitly approved provider code and explicit catalogue input. It creates/activates the approved provider and Football sport, validates the whole input before writes, limits competitions to the five public league codes approved in the Phase 6 ADR, and requires explicit provider competition ID, season ID, season name, and dates from an authorized catalogue source. No provider code is synthesized or hardcoded; the actual approved provider code remains unverified and required as operator-supplied input.
-- International Friendlies is not enabled. Its provider code and entitlement remain unknown; unknown codes throw `UnsupportedProviderIdentifierException` before any repository write.
-- `CatalogBootstrapRepository` uses only V4 tables and columns. It resolves rows by existing UUID or provider external ID. It never merges by name. Existing name/code/reference conflicts raise `IdentityConflictException`; provider references are never reassigned or silently overwritten.
-- Bootstrap uses the Spring transaction boundary. Repeating identical input resolves to the same canonical UUIDs and reference rows. Current season IDs and season names are supplied, never computed from a year or machine date.
-- Read-only `resolveCompetition` and `resolveSeason` methods resolve provider external IDs to canonical UUIDs and throw `UnknownProviderIdentityException` when absent.
-- The operation accepts only explicitly supplied competitions; it does not discover or persist teams, arbitrary competitions, historical seasons, or backfill data.
+## A. Provider and account evidence
 
-## V4 database mappings
+- Provider: Football-Data.org v4; internal code `FOOTBALL_DATA_ORG`; base URL `https://api.football-data.org/v4`.
+- User-provided account settings page: Free plan; all five approved competitions listed as available. Advertised Free features include 12 competitions, 10 calls per minute, delayed scores/schedules, fixtures, and league tables.
+- Authenticated API: `/competitions` and each of the five individual competition requests returned HTTP 200.
+- Competition results: PL/2021 Premier League; PD/2014 Primera Division; BL1/2002 Bundesliga; SA/2019 Serie A; FL1/2015 Ligue 1.
+- International Friendlies remains excluded.
 
-The mapping was checked against root `schema_v4.sql`:
+Account settings evidence and API evidence are distinct. The account page supports entitlement; authenticated API responses establish access and return provider catalogue fields.
 
-| Purpose | V4 object/columns used |
-|---|---|
-| Provider | `integration.providers(name, code, base_url, description, is_active)`; V4 has unique `name` and `code`. Provider name and documented v4 base URL are fixed; the provider code must be passed explicitly after approval because no code was established by Phase 6 evidence. |
-| Football sport | `catalog.sports(name, slug, description, is_active)`; V4 has unique `name` and `slug`. |
-| Competition | `catalog.competitions(sport_id, name, short_name, code, competition_type, country_name, country_code, is_active)`; uniqueness is `(sport_id,name)`, while `code` itself is not unique. Implementation explicitly checks code and name agree. |
-| Competition provider identity | `integration.competition_refs(provider_id, competition_id, external_id, external_code, raw_data)`; V4 unique constraints are `(provider_id,external_id)` and `(provider_id,competition_id)`. |
-| Current season | `catalog.seasons(sport_id, competition_id, name, start_date, end_date, is_current)`; V4 unique `(competition_id,name)`, composite sport/competition FK, and ordered-date check. |
-| Season provider identity | `integration.season_refs(provider_id, season_id, external_id, raw_data)`; V4 unique constraints are `(provider_id,external_id)` and `(provider_id,season_id)`. |
+## B. Current-season evidence and labels
 
-No SQL/schema/configuration migration was added. The provider rows and competition values in the bootstrap are implementation constants for the approved source/scope; provider external season IDs and season names/dates remain required caller-supplied verified data.
+| Code | Provider competition ID | Provider season ID | Start date | End date | Provider season name | Application display label |
+|---|---:|---:|---|---|---|---|
+| PL | 2021 | 2502 | 2026-08-21 | 2027-05-30 | Not present in API response | `2026/27` |
+| PD | 2014 | 2518 | 2026-08-16 | 2027-05-30 | Not present in API response | `2026/27` |
+| BL1 | 2002 | 2522 | 2026-08-28 | 2027-05-22 | Not present in API response | `2026/27` |
+| SA | 2019 | 2494 | 2026-08-23 | 2027-05-30 | Not present in API response | `2026/27` |
+| FL1 | 2015 | 2497 | 2026-08-22 | 2027-05-29 | Not present in API response | `2026/27` |
 
-## Competition scope
+The label is generated from dates and stored in `catalog.seasons.name`, which V4 requires to be non-null. Provider season IDs remain external identities in `integration.season_refs.external_id`. No migration was needed.
 
-The Phase 6 ADR lists public lookup IDs `PL`/2021, `PD`/2014, `BL1`/2002, `SA`/2019, and `FL1`/2015. These public IDs inform approved code/name checks; they do not establish this account's access. Current provider competition IDs and current-season IDs must still come from authenticated provider catalogue data. The bootstrap permits provider catalogue input for these codes and rejects all others. It does not substitute a different competition for International Friendlies.
+## C. Bootstrap implementation
 
-## Test coverage and evidence
+- `CatalogBootstrap` enforces the exact provider code and five competition code/provider-ID/name mappings. It validates all input, including season external IDs and ordered, non-null dates, before database operations.
+- `SeasonLabelGenerator` creates `YYYY/YY` display labels from dates, rejects null/reversed date ranges, formats same-year seasons, and handles years ending in `00`.
+- `CatalogBootstrapRepository` preserves provider season IDs in reference rows and generated labels in canonical season names. Conflicting identities/dates fail without reassignment or overwrite.
+- Bootstrap is transactional and obtains a PostgreSQL transaction-level advisory lock. Current-season transitions clear the old current flag and activate the target atomically. Multi-competition processing is sorted. No public bootstrap endpoint or automatic startup bootstrap exists.
+- Integration tests use the five actual API provider IDs and dates as test inputs. They verify resulting season labels, exact dates, external season IDs, and idempotency in disposable PostgreSQL; they do not create production data.
 
-New tests:
+## D. Free-tier request governance
 
-- `CatalogBootstrapTest`: rejects unsupported codes, mismatched approved names, and missing season identifiers before writes.
-- `CatalogBootstrapIntegrationTest`: uses the actual root V4 SQL in disposable PostgreSQL 17; covers same-input idempotency and canonical UUID stability, reference table mappings, competition/season external-ID conflicts without overwrite, reused season ID before duplicate canonical season creation, and unknown competition with no writes.
+The Free plan advertises 10 API calls per minute. The implementation allows at most 8 Football-Data.org admissions in each rolling 60-second period. It uses `ops.provider_request_log` as durable shared state and a PostgreSQL transaction advisory lock to serialize concurrent admissions across backend instances. The database clock determines the window, and committed request reservations survive process restarts. Every Football-Data.org call passes through `FootballDataClient` and the limiter; unrelated providers have separate provider IDs and do not consume this quota.
 
-Command run with session-level `JAVA_HOME`/`PATH` and a workspace-local Maven cache:
+Exhaustion rejects locally with HTTP 429 and a computed `Retry-After`, without sending or retrying the upstream request. Shared database/table/provider-row/grant failures fail closed with sanitized HTTP 503; no process-local fallback is used. Provider HTTP 429 remains separately classified; documented `X-RequestCounter-Reset` is translated to safe retry metadata when valid. No cache was introduced.
 
-```powershell
-mvn "-Dmaven.repo.local=D:\GitHub\BoxScoreLookup\.mvn-cache-phase7" "-Dtest=CatalogBootstrapTest" test
+Disposable PostgreSQL 17 tests verify cross-instance and concurrent enforcement, rolling-window expiration, restart persistence, provider isolation, and exhausted-budget retry timing. Client/error tests verify transport rejection/admission, no retry on provider 429, distinct authentication errors, and sanitized infrastructure failures. Production must have the V4 request-log table, provider row, and suitable runtime grants/RLS; those were not checked. No schema migration was created.
+
+## E. Acceptance checklist
+
+### Provider verification
+
+- [x] Provider identity approved.
+- [x] Correct provider code.
+- [x] Correct API base URL and authentication configuration.
+- [x] Account settings list all five approved competitions.
+- [x] Authenticated catalogue request returned HTTP 200.
+- [x] All five individual competition requests returned HTTP 200.
+- [x] All five provider competition IDs match approved mappings.
+
+### Season verification
+
+- [x] Five current-season IDs obtained.
+- [x] Five actual start dates obtained.
+- [x] Five actual end dates obtained.
+- [x] Missing provider season-name field documented honestly.
+- [x] Application-generated labels derive as `2026/27` from the supplied dates.
+- [x] Season labels, provider IDs, and dates persisted and verified using PostgreSQL 17 integration tests.
+
+### Bootstrap implementation
+
+- [x] Provider identity validation verified.
+- [x] Competition identity validation verified.
+- [x] Season identity/date validation and label generation verified.
+- [x] Idempotency verified.
+- [x] Transaction rollback verified.
+- [x] Concurrent identical and conflicting requests verified.
+- [x] Conflict handling verified.
+
+### Database verification
+
+- [x] PostgreSQL integration tests executed successfully.
+- [x] Skipped tests are reported accurately; none were skipped in the successful final run.
+- [x] No production database was accessed or modified.
+
+### Free-tier request governance
+
+- [x] Shared rolling-window limiter allows at most 8 calls per 60 seconds across backend instances in disposable PostgreSQL tests.
+- [x] Concurrent admissions cannot exceed the shared allowance; committed reservations survive limiter/application object recreation.
+- [x] Quota exhaustion returns controlled 429 with retry duration; limiter infrastructure failure returns sanitized 503 and fails closed.
+- [x] All Football-Data.org requests use the centralized client; provider 429 does not trigger an automatic retry.
+- [ ] Production runtime schema, provider row, RLS, and grants verified; target-database preflight remains separate.
+
+## F. Test and environment status
+
+Successful commands on 2026-12-19:
+
+```text
+mvn -o "-Dmaven.repo.local=C:\Users\hoang\.m2\repository" "-Dtest=CatalogBootstrapTest,SeasonLabelGeneratorTest" test
+13 tests, 0 failures, 0 errors, 0 skipped — BUILD SUCCESS
+
+mvn -o "-Dmaven.repo.local=C:\Users\hoang\.m2\repository" "-Dtest=FootballDataRateLimiterIntegrationTest,CatalogBootstrapIntegrationTest" test
+24 tests, 0 failures, 0 errors, 0 skipped — BUILD SUCCESS
+
+mvn -o "-Dmaven.repo.local=C:\Users\hoang\.m2\repository" test
+66 tests, 0 failures, 0 errors, 0 skipped — BUILD SUCCESS
 ```
 
-Result: **BUILD SUCCESS; 3 tests, 0 failures, 0 errors, 0 skipped.** The final full verification attempted all four catalog integration cases; they were skipped because Testcontainers received `AccessDeniedException` opening `\\.\pipe\docker_engine`. None of those skipped tests count as integration verification.
+Docker was inaccessible from the sandboxed process; the elevated test run connected to Docker Desktop and started disposable PostgreSQL 17 containers. The final run passed all 19 catalogue integration tests, all 5 shared-limiter integration tests, all 6 database foundation integration tests, and all 66 full-suite tests with no failures, errors, or skips. The cached Maven clean plugin is incomplete, so a `clean` goal could not run; compilation and test goals succeeded incrementally.
 
-## Unresolved items
+Before any future production bootstrap, perform a target-database provider/reference preflight. No target database was inspected.
 
-1. Obtain an authorized sanitized catalogue snapshot from the correct provider account and verify exact current competition IDs, season IDs, season names/dates, and entitlements for all five leagues.
-2. Resolve whether International Friendlies maps to any confirmed provider competition resource/code and whether the account is entitled. Keep it disabled until confirmed.
-3. Run the disposable PostgreSQL 17 integration tests in an environment where Docker/Testcontainers is accessible. Then inspect resulting rows and constraint behavior under the actual V4 script.
-
-**Gate 2 is not complete and must not be treated as passed.** No Gate 4 work has started.
+**Gate 2 remains OPEN pending production limiter database/grant verification and the separate target-database identity/reference preflight.** Provider evidence, local shared governance, and PostgreSQL bootstrap verification are complete. No Gate 4 work has started.

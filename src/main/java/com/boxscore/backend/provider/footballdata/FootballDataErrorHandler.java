@@ -15,10 +15,15 @@ public class FootballDataErrorHandler {
         HttpStatus status = switch (error.kind()) {
             case AUTHENTICATION -> error.statusCode() == 503 ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY;
             case ENTITLEMENT -> HttpStatus.FORBIDDEN;
-            case RATE_LIMIT -> HttpStatus.TOO_MANY_REQUESTS;
+            case RATE_LIMIT, APPLICATION_RATE_LIMIT -> HttpStatus.TOO_MANY_REQUESTS;
+            case LIMITER_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case NETWORK -> HttpStatus.BAD_GATEWAY;
             case MALFORMED_RESPONSE, UPSTREAM -> HttpStatus.BAD_GATEWAY;
         };
-        return ResponseEntity.status(status).body(Map.of("error", error.kind().name(), "message", error.getMessage()));
+        var response = ResponseEntity.status(status);
+        if (error.retryAfterSeconds() != null) {
+            response.header("Retry-After", Long.toString(error.retryAfterSeconds()));
+        }
+        return response.body(Map.of("error", error.kind().name(), "message", error.getMessage()));
     }
 }

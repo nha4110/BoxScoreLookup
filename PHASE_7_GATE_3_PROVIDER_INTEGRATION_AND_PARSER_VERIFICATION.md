@@ -2,65 +2,69 @@
 
 ## Result
 
-**`GATE 3 PASSED — LOCAL PROVIDER MOCK, PARSER, AND PROXY CONTRACT VERIFICATION`**
+**`GATE 3 PASSED — LOCAL PROVIDER MOCK, PARSER, PROXY, AND DOCKER ACCEPTANCE VERIFICATION`**
 
-The six existing Football-Data.org v4 proxy resources now use separated transport, provider DTOs, validation/parsing, normalized values, and provider error classification. All new provider unit/mock tests pass. No live provider request was made. This is local contract evidence only; it does not verify account entitlements or exact authenticated responses.
+The latest full Gate 2 acceptance profile passed with **77 tests, 0 failures, 0 errors, and 0 skipped**. The earlier Docker error was an execution-context permission issue: the ordinary process could not access `\\.\pipe\docker_engine`, while a read-only elevated Docker check reached Docker Engine 28.2.2. The focused PostgreSQL integration selection and full acceptance profile then passed under elevated access. No Docker ACL, endpoint, or project configuration was changed.
 
-## Implementation and resource coverage
+No live Football-Data.org request or production database connection was made. Mocked fixtures remain local contract evidence only; they do not verify provider entitlement or exact authenticated provider payloads.
 
-| Existing resource | Provider client | Typed response and parser validation | Normalized values | Successful proxy contract |
-|---|---|---|---|---|
-| Competition standings | `GET /competitions/{code}/standings` | `CompetitionEnvelope`, `Standing`, `StandingRow`; requires competition ID and standings collection; tolerates missing optional fields/null table | `FootballDataNormalized.StandingRow` with team provider ID and zero/null-preserving metrics | Preserved through unchanged controller path and provider-shaped JSON response |
-| Competition matches | `GET /competitions/{code}/matches?dateFrom=&dateTo=` | `MatchEnvelope`; requires `matches`; optional result set/fields tolerated | Match records with provider competition/season/team IDs, status/date, scores | Preserved |
-| Match details | `GET /matches/{id}` | `Match`; requires match ID and both participants | Match/team/score/official normalized fields | Preserved |
-| Team details | `GET /teams/{id}` | `Team`; requires team ID and name; nullable venue, area, crest, website, squad and other optional values tolerated | `FootballDataNormalized.Team` | Preserved |
-| Team matches | `GET /teams/{id}/matches` | `MatchEnvelope`; requires `matches`, including valid empty list | Match records | Preserved |
-| Team search | `GET /teams?name=` | `TeamSearchEnvelope`; requires `teams`, validates each returned provider ID/name | Team normalized values; unknown numeric IDs remain external identifiers for later Gate 2 resolution | Preserved |
+## Architecture and resource coverage
 
-`FootballDataClient` uses configured `football.api-url` and the existing `X-Auth-Token` header. Connect timeout is 3 seconds and response/read timeout is 8 seconds. No retry is performed, so permanent authentication, entitlement, malformed-request, and rate-limit failures are not retried indiscriminately.
+The boundary remains controller → service → provider client → parser/normalization. Controllers preserve the six existing GET route signatures and delegate to `FootballDataService`. The client constructs requests, uses configured base URL and timeouts, authenticates with `X-Auth-Token`, calls the shared limiter before HTTP transport, and returns provider JSON text. The parser validates typed provider DTOs and creates database-independent normalized records. The service validates each success through the parser and returns the original JSON tree to preserve provider-shaped frontend responses, including unknown provider fields. Error classification remains sanitized through `FootballDataErrorHandler`.
 
-Error classes distinguish missing/rejected authentication, entitlement denial, rate limiting, network failures, malformed successful responses, and other upstream failures. Stable sanitized responses are produced by `FootballDataErrorHandler`. Provider response bodies and credentials are not included in error messages or logs; startup logging records only the configured base URL and whether a key is configured. Successful API proxy bodies are parsed for validation, then returned from the original JSON tree so unknown provider fields and existing frontend-facing response shape remain intact. Existing controller routes and frontend behavior were not changed.
+| Resource | Endpoint | Validation and normalized values |
+|---|---|---|
+| Competition standings | `GET /competitions/{code}/standings` | Requires competition ID and standings collection; rejects null standings and rows; preserves optional null table behavior; normalizes provider team IDs and zero/null metrics |
+| Competition matches | `GET /competitions/{code}/matches?dateFrom=&dateTo=` | Requires a matches collection; each match and both participant provider IDs are mandatory; rejects null entries; optional fields and nullable scores are preserved |
+| Match details | `GET /matches/{id}` | Requires match ID and participant provider IDs; normalizes match, team, score, and official values |
+| Team details | `GET /teams/{id}` | Requires team ID and nonblank name; root `null` is rejected; optional team details and squad fields may be absent or null |
+| Team matches | `GET /teams/{id}/matches` | Requires a matches collection, including a valid empty list; match identities are validated |
+| Team search | `GET /teams?name=` | Requires teams collection and each returned team ID/name; rejects null team entries; preserves empty collections and unknown numeric provider IDs |
 
-## DTO/parser and fixture coverage
+All provider calls go through `FootballDataClient`; its shared `get` path invokes the limiter before executing the request. The configured connect timeout is 3 seconds and response/read timeout is 8 seconds. No automatic retry is performed. Authentication, entitlement, provider rate limit, network, malformed-success, upstream, and limiter infrastructure errors remain distinct and sanitized. Provider error bodies and credential values are not included in client error messages or logs.
 
-Provider DTO records are declared in `FootballDataDtos`; normalized records are under `provider/footballdata/normalized`. The parser tests cover all six resource types, valid values, empty collections, missing optional fields, explicit null scores versus zero standings values, malformed JSON, missing mandatory structure, and unknown numeric provider IDs. The client tests cover base URL/path/query/header behavior, 401 authentication, 403 entitlement, 429 rate limiting, 503 upstream failure, network failure, missing key behavior, and safe error messages. The service test confirms provider-shaped successful response bodies for all six existing resources.
+## Changes made for this verification
 
-Fixtures in `src/test/resources/provider/footballdata/` are hand-authored, sanitized representative examples. IDs and names are synthetic/public examples used only for tests; no production payload, credential, or live response was copied. Fixture provenance is local test construction, not an authenticated provider capture.
+- `FootballDataParser` maps a root JSON `null` to `MALFORMED_RESPONSE`, rejects null standings and rows, rejects null team-search entries, and retains the existing missing match/participant ID rejection. Null standings tables remain optional and are skipped.
+- `FootballDataParserTest` covers the requested missing/null structures, preserves legitimate empty collections and optional null tables, and retains zero/null distinction checks.
+- The existing `FootballDataServiceTest` proxy-field regression confirms unknown provider fields survive the successful proxy response.
 
-## Exact test evidence
+No controller, route, transport, provider mapping, shared limiter, database schema, or persistence behavior was changed. No synchronization jobs, scheduling, leases, checkpoints, schema migrations, or Gate 4 work were introduced.
 
-Focused command:
+## Test evidence
 
-```powershell
-mvn "-Dmaven.repo.local=D:\GitHub\BoxScoreLookup\.mvn-cache-phase7" "-Dtest=FootballDataParserTest,FootballDataClientTest" test
-```
+Maven version: 3.9.16. Java: Eclipse Temurin 21.0.13.1. Tests used the existing workspace-local dependency cache at `target/m2-repository` in offline mode. Commands involving Docker were run with elevated access to the already-running local Docker Desktop engine because the ordinary process could not open its named pipe.
 
-Result: **BUILD SUCCESS; 6 tests, 0 failures, 0 errors, 0 skipped.**
-
-All new Gate 2/Gate 3 unit suites:
+Focused parser and service tests:
 
 ```powershell
-mvn "-Dmaven.repo.local=D:\GitHub\BoxScoreLookup\.mvn-cache-phase7" "-Dtest=CatalogBootstrapTest,FootballDataParserTest,FootballDataClientTest,FootballDataServiceTest" test
+mvn -o "-Dmaven.repo.local=D:\GitHub\BoxScoreLookup\target\m2-repository" "-Dtest=FootballDataParserTest,FootballDataServiceTest" test
 ```
 
-Result: **BUILD SUCCESS; 10 tests, 0 failures, 0 errors, 0 skipped.**
+Result: **10 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS.** This confirmed the existing valid fixtures and successful provider-shaped proxy responses still pass after parser hardening.
 
-Full project verification:
+Focused PostgreSQL integration selection:
 
 ```powershell
-mvn "-Dmaven.repo.local=D:\GitHub\BoxScoreLookup\.mvn-cache-phase7" verify
+mvn -o "-Dmaven.repo.local=D:\GitHub\BoxScoreLookup\target\m2-repository" "-Dtest=CatalogBootstrapIntegrationTest,DatabaseFoundationIntegrationTest,FootballDataRateLimiterIntegrationTest" test
 ```
 
-Result: **BUILD SUCCESS; 30 tests total, 0 failures, 0 errors, 10 skipped.** The 10 skips comprise 4 catalog PostgreSQL integration cases and 6 existing V4/database/profile integration cases. Docker access was denied, so none of the skipped PostgreSQL tests are claimed as passing. The 20 executed unit tests passed.
+Result: **34 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS.** Disposable PostgreSQL/Testcontainers tests executed successfully.
 
-Maven used Eclipse Temurin 21.0.13.1 and Maven 3.9.16 through session-level `JAVA_HOME` and `PATH`. A workspace-local Maven dependency cache was used because the process defaulted to an unwritable `C:\.m2\repository`; that temporary cache was removed after verification. No permanent Windows environment setting was changed.
+Full Gate 2 acceptance profile:
 
-## Unresolved assumptions
+```powershell
+mvn -o "-Dmaven.repo.local=D:\GitHub\BoxScoreLookup\target\m2-repository" -Pgate2-acceptance test
+```
 
-- Fixtures are representative handcrafted data; validate exact field/null behavior against an authorized sanitized account response before deployment.
-- Public competition identifiers do not prove the provider account has entitlement.
-- 403 is mapped as entitlement denial for this integration boundary; provider-specific 403 reasons may include account/resource permission conditions that require operational interpretation.
-- The provider's exact quota headers/reset behavior and any `Retry-After` semantics remain unverified. The implementation deliberately does not retry or schedule requests.
-- Parser normalization is preparation only. It does not resolve references, persist data, or alter the proxy response contract.
+Result: **77 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS.** This includes the Docker smoke test and all selected PostgreSQL integration tests. Gate 2 compatibility tests did not regress.
 
-No persistence, synchronization jobs, scheduling, leases, checkpoints, or database-backed API migration were started. Gate 4 has not started.
+Mockito emitted its self-attachment/dynamic Java agent warning. It was not suppressed, and no project configuration change was made to address it.
+
+## Final architecture recheck and remaining limits
+
+The final recheck confirmed all six routes retain their existing controller/service/client paths; requests go through the shared limiter before transport; DTO, parsing/validation, normalization, error handling, and database concerns remain separated; successful proxy responses preserve original provider JSON; malformed mandatory data is rejected as `MALFORMED_RESPONSE`; optional nulls, empty collections, and numeric zero values remain supported. No known Gate 3 architecture defect remains from this inspection.
+
+Provider fixtures are hand-authored sanitized examples. Exact live provider response behavior and account entitlement remain unverified. Provider quota-header behavior has not been rechecked with live requests. No live provider request was made.
+
+Gate 2 remains independently **OPEN** pending target-database preflight. The production database was not contacted, and its provider identity row and runtime permissions/RLS remain unverified. Gate 4 has not started.

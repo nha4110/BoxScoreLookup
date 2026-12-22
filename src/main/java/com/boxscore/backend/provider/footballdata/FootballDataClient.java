@@ -1,11 +1,11 @@
 package com.boxscore.backend.provider.footballdata;
 
-import java.io.IOException;
 import java.net.URI;
 import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
@@ -22,23 +22,28 @@ public class FootballDataClient {
     private static final Logger log = LoggerFactory.getLogger(FootballDataClient.class);
     private final RestClient client;
     private final String apiKey;
+    private final FootballDataRateLimiter rateLimiter;
 
+    @Autowired
     public FootballDataClient(RestClient.Builder builder,
             @Value("${football.api-url:https://api.football-data.org/v4}") String baseUrl,
             @Value("${football.connect-timeout:PT3S}") java.time.Duration connectTimeout,
             @Value("${football.response-timeout:PT8S}") java.time.Duration responseTimeout,
-            @Value("${FOOTBALL_API_KEY:}") String apiKey) {
+            @Value("${FOOTBALL_API_KEY:}") String apiKey,
+            FootballDataRateLimiter rateLimiter) {
         var requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(connectTimeout);
         requestFactory.setReadTimeout(responseTimeout);
         this.client = builder.baseUrl(baseUrl).requestFactory(requestFactory).build();
         this.apiKey = apiKey;
+        this.rateLimiter = rateLimiter;
         log.info("STARTUP_STAGE=football_api_initialized baseUrl={} apiKeyConfigured={}", baseUrl, !apiKey.isBlank());
     }
 
-    FootballDataClient(RestClient client, String apiKey) {
+    FootballDataClient(RestClient client, String apiKey, FootballDataRateLimiter rateLimiter) {
         this.client = client;
         this.apiKey = apiKey;
+        this.rateLimiter = rateLimiter;
     }
 
     public String getCompetitionStandings(String code) { return get("/competitions/{code}/standings", Map.of(), code); }
@@ -61,16 +66,19 @@ public class FootballDataClient {
                     "Football-Data.org credentials are not configured.", null);
         }
         try {
-            return client.get()
+            var requestSpec = client.get()
                     .uri(builder -> buildUri(builder, path, query, variables))
                     .header("X-Auth-Token", apiKey)
-                    .accept(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON);
+            rateLimiter.acquire();
+            return requestSpec
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (request, response) -> {
                         int status = response.getStatusCode().value();
                         FootballDataError.Kind kind = classify(status);
                         // Do not read or log upstream body; providers may echo sensitive request context.
-                        throw new FootballDataError(kind, status, safeMessage(kind), null);
+                        throw new FootballDataError(kind, status, safeMessage(kind), null,
+                                status == 429 ? retryAfterSeconds(response.getHeaders()) : null);
                     })
                     .body(String.class);
         } catch (FootballDataError error) {
@@ -109,5 +117,17 @@ public class FootballDataClient {
             case RATE_LIMIT -> "Football-Data.org rate limit was reached.";
             default -> "Football-Data.org returned an upstream error.";
         };
+    }
+
+    private static Long retryAfterSeconds(HttpHeaders headers) {
+        String reset = headers.getFirst("X-RequestCounter-Reset");
+        if (reset == null) reset = headers.getFirst("Retry-After");
+        if (reset == null) return null;
+        try {
+            long seconds = Long.parseLong(reset.trim());
+            return seconds >= 0 && seconds <= 86_400 ? seconds : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 }

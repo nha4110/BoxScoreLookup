@@ -23,13 +23,17 @@ public class FootballDataParser {
         if (envelope.competition() == null || envelope.competition().id() == null || envelope.standings() == null) {
             throw malformed("Standings response is missing required competition or standings data.");
         }
-        var rows = envelope.standings().stream()
-                .filter(standing -> standing.table() != null)
-                .flatMap(standing -> standing.table().stream())
-                .map(row -> new FootballDataNormalized.StandingRow(row.position(), normalize(row.team()),
+        var rows = new java.util.ArrayList<FootballDataNormalized.StandingRow>();
+        for (var standing : envelope.standings()) {
+            if (standing == null) throw malformed("Standings response contains a null standing.");
+            if (standing.table() == null) continue;
+            for (var row : standing.table()) {
+                if (row == null) throw malformed("Standings response contains a null table row.");
+                rows.add(new FootballDataNormalized.StandingRow(row.position(), normalize(row.team()),
                         row.playedGames(), row.won(), row.draw(), row.lost(), row.points(), row.goalsFor(),
-                        row.goalsAgainst(), row.goalDifference(), row.form()))
-                .toList();
+                        row.goalsAgainst(), row.goalDifference(), row.form()));
+            }
+        }
         return new JsonResult(envelope, List.copyOf(rows));
     }
 
@@ -41,9 +45,7 @@ public class FootballDataParser {
 
     public MatchResult parseMatch(String json) {
         Match match = read(json, Match.class);
-        if (match.id() == null || match.homeTeam() == null || match.awayTeam() == null) {
-            throw malformed("Match response is missing its provider ID or participants.");
-        }
+        validateMatchIdentity(match);
         return new MatchResult(match, normalize(match));
     }
 
@@ -65,7 +67,7 @@ public class FootballDataParser {
         TeamSearchEnvelope envelope = read(json, TeamSearchEnvelope.class);
         if (envelope.teams() == null) throw malformed("Team search response is missing teams.");
         for (Team team : envelope.teams()) {
-            if (team.id() == null || team.name() == null || team.name().isBlank()) {
+            if (team == null || team.id() == null || team.name() == null || team.name().isBlank()) {
                 throw malformed("Team search contains an invalid team identity.");
             }
         }
@@ -73,11 +75,25 @@ public class FootballDataParser {
     }
 
     private List<FootballDataNormalized.Match> normalizeMatches(List<Match> matches) {
-        return matches.stream().filter(match -> match.id() != null).map(FootballDataParser::normalize).toList();
+        return matches.stream().map(match -> {
+            validateMatchIdentity(match);
+            return normalize(match);
+        }).toList();
+    }
+
+    private static void validateMatchIdentity(Match match) {
+        if (match == null || match.id() == null || match.homeTeam() == null || match.homeTeam().id() == null
+                || match.awayTeam() == null || match.awayTeam().id() == null) {
+            throw malformed("Match response is missing its provider ID or participant identities.");
+        }
     }
 
     private <T> T read(String json, Class<T> type) {
-        try { return mapper.readValue(json, type); }
+        try {
+            T value = mapper.readValue(json, type);
+            if (value == null) throw malformed("Provider response is null for the expected resource.");
+            return value;
+        }
         catch (IOException exception) { throw malformed("Provider response is not valid JSON for the expected resource.", exception); }
     }
 

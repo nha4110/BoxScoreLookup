@@ -50,6 +50,70 @@ class FootballDataParserTest {
         assertThat(parser.parseTeamSearch("{\"teams\":[]}").normalized()).isEqualTo(java.util.List.of());
     }
 
+    @Test void rejectsMatchEntriesWithMissingProviderOrParticipantIds() {
+        assertThatThrownBy(() -> parser.parseCompetitionMatches(
+                "{\"matches\":[{\"homeTeam\":{\"id\":57},\"awayTeam\":{\"id\":65}}]}"))
+                .isInstanceOf(FootballDataError.class)
+                .extracting(error -> ((FootballDataError) error).kind())
+                .isEqualTo(FootballDataError.Kind.MALFORMED_RESPONSE);
+        assertThatThrownBy(() -> parser.parseMatch(
+                "{\"id\":1,\"homeTeam\":{},\"awayTeam\":{\"id\":65}}"))
+                .isInstanceOf(FootballDataError.class)
+                .extracting(error -> ((FootballDataError) error).kind())
+                .isEqualTo(FootballDataError.Kind.MALFORMED_RESPONSE);
+    }
+
+    @Test void rejectsNullAndIncompleteTeamDetails() {
+        assertMalformed(() -> parser.parseTeam("null"));
+        assertMalformed(() -> parser.parseTeam("{\"name\":\"Team\"}"));
+        assertMalformed(() -> parser.parseTeam("{\"id\":2}"));
+        assertMalformed(() -> parser.parseTeam("{\"id\":2,\"name\":\"  \"}"));
+    }
+
+    @Test void validatesTeamSearchCollectionAndEntriesButAllowsEmptyCollection() {
+        assertMalformed(() -> parser.parseTeamSearch("{}"));
+        assertThat(parser.parseTeamSearch("{\"teams\":[]}").normalized()).isEqualTo(java.util.List.of());
+        assertMalformed(() -> parser.parseTeamSearch("{\"teams\":[null]}"));
+        assertMalformed(() -> parser.parseTeamSearch("{\"teams\":[{\"name\":\"Team\"}]}"));
+        assertMalformed(() -> parser.parseTeamSearch("{\"teams\":[{\"id\":2}]}"));
+    }
+
+    @Test void validatesStandingsStructureAndRowsButAllowsNullTables() {
+        assertMalformed(() -> parser.parseStandings("{\"standings\":[]}"));
+        assertMalformed(() -> parser.parseStandings("{\"competition\":{},\"standings\":[]}"));
+        assertMalformed(() -> parser.parseStandings("{\"competition\":{\"id\":2021}}"));
+        assertMalformed(() -> parser.parseStandings("{\"competition\":{\"id\":2021},\"standings\":[null]}"));
+        assertMalformed(() -> parser.parseStandings(
+                "{\"competition\":{\"id\":2021},\"standings\":[{\"table\":[null]}]}"));
+        assertMalformed(() -> parser.parseStandings(
+                "{\"competition\":{\"id\":2021},\"standings\":[{\"table\":[{}]}]}"));
+
+        var result = parser.parseStandings(
+                "{\"competition\":{\"id\":2021},\"standings\":[{\"table\":null}]} ");
+        assertThat(result.normalized()).isEqualTo(java.util.List.of());
+    }
+
+    @Test void rejectsNullOrIncompleteMatchesAndParticipants() {
+        assertMalformed(() -> parser.parseCompetitionMatches("{\"matches\":[null]}"));
+        assertMalformed(() -> parser.parseCompetitionMatches(
+                "{\"matches\":[{\"homeTeam\":{\"id\":57},\"awayTeam\":{\"id\":65}}]}"));
+        assertMalformed(() -> parser.parseCompetitionMatches(
+                "{\"matches\":[{\"id\":1,\"homeTeam\":null,\"awayTeam\":{\"id\":65}}]}"));
+        assertMalformed(() -> parser.parseCompetitionMatches(
+                "{\"matches\":[{\"id\":1,\"homeTeam\":{},\"awayTeam\":{\"id\":65}}]}"));
+        assertMalformed(() -> parser.parseCompetitionMatches(
+                "{\"matches\":[{\"id\":1,\"homeTeam\":{\"id\":57},\"awayTeam\":null}]}"));
+        assertMalformed(() -> parser.parseCompetitionMatches(
+                "{\"matches\":[{\"id\":1,\"homeTeam\":{\"id\":57},\"awayTeam\":{}}]}"));
+    }
+
+    private static void assertMalformed(Runnable parse) {
+        assertThatThrownBy(parse::run)
+                .isInstanceOf(FootballDataError.class)
+                .extracting(error -> ((FootballDataError) error).kind())
+                .isEqualTo(FootballDataError.Kind.MALFORMED_RESPONSE);
+    }
+
     private static String fixture(String name) throws IOException {
         return new String(new ClassPathResource("provider/footballdata/" + name).getInputStream().readAllBytes(),
                 StandardCharsets.UTF_8);

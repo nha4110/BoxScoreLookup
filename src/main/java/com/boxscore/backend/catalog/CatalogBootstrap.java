@@ -13,16 +13,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class CatalogBootstrap {
 
     public static final String PROVIDER_NAME = "Football-Data.org";
+    public static final String PROVIDER_CODE = "FOOTBALL_DATA_ORG";
     public static final String PROVIDER_BASE_URL = "https://api.football-data.org/v4";
     public static final String SPORT_NAME = "Football";
     public static final String SPORT_SLUG = "football";
 
     private static final Map<String, ApprovedCompetition> APPROVED = Map.of(
-            "PL", new ApprovedCompetition("Premier League", "Premier League", "England", "GB"),
-            "PD", new ApprovedCompetition("Primera Division", "La Liga", "Spain", "ES"),
-            "BL1", new ApprovedCompetition("Bundesliga", "Bundesliga", "Germany", "DE"),
-            "SA", new ApprovedCompetition("Serie A", "Serie A", "Italy", "IT"),
-            "FL1", new ApprovedCompetition("Ligue 1", "Ligue 1", "France", "FR"));
+            "PL", new ApprovedCompetition("2021", "Premier League", "Premier League", "England", "GB"),
+            "PD", new ApprovedCompetition("2014", "Primera Division", "La Liga", "Spain", "ES"),
+            "BL1", new ApprovedCompetition("2002", "Bundesliga", "Bundesliga", "Germany", "DE"),
+            "SA", new ApprovedCompetition("2019", "Serie A", "Serie A", "Italy", "IT"),
+            "FL1", new ApprovedCompetition("2015", "Ligue 1", "Ligue 1", "France", "FR"));
 
     private final CatalogBootstrapRepository repository;
 
@@ -32,8 +33,8 @@ public class CatalogBootstrap {
 
     @Transactional
     public BootstrapResult bootstrap(String approvedProviderCode, List<CompetitionInput> inputs) {
-        if (blank(approvedProviderCode)) {
-            throw new IllegalArgumentException("An explicitly approved provider code is required; it is not inferred.");
+        if (!PROVIDER_CODE.equals(approvedProviderCode)) {
+            throw new IllegalArgumentException("Provider code must match the approved identity FOOTBALL_DATA_ORG.");
         }
         if (inputs == null || inputs.isEmpty()) {
             throw new IllegalArgumentException("At least one verified competition catalogue record is required.");
@@ -48,17 +49,22 @@ public class CatalogBootstrap {
             if (approved == null) {
                 throw new UnsupportedProviderIdentifierException(input.code());
             }
+            if (!approved.externalId().equals(input.externalId())) {
+                throw new IdentityConflictException("Provider competition ID for " + input.code()
+                        + " must be " + approved.externalId() + ".");
+            }
             if (!approved.name().equals(input.name())) {
                 throw new IdentityConflictException("Provider code " + input.code()
                         + " is approved for " + approved.name() + ", not " + input.name() + ".");
             }
         }
 
-        UUID providerId = repository.ensureProvider(PROVIDER_NAME, approvedProviderCode, PROVIDER_BASE_URL,
+        repository.lockBootstrap();
+        UUID providerId = repository.ensureProvider(PROVIDER_NAME, PROVIDER_CODE, PROVIDER_BASE_URL,
                 "Approved Football-Data.org v4 provider identity.");
         UUID sportId = repository.ensureSport(SPORT_NAME, SPORT_SLUG, "Association football.");
         var results = new java.util.ArrayList<CompetitionResult>();
-        for (CompetitionInput input : inputs) {
+        for (CompetitionInput input : inputs.stream().sorted(java.util.Comparator.comparing(CompetitionInput::code)).toList()) {
             ApprovedCompetition approved = APPROVED.get(input.code());
             UUID competitionId = repository.ensureCompetition(sportId, input, approved.shortName(),
                     approved.countryName(), approved.countryCode());
@@ -74,22 +80,29 @@ public class CatalogBootstrap {
 
     private static void validate(CompetitionInput input) {
         if (input == null || blank(input.code()) || blank(input.externalId()) || blank(input.name())
-                || blank(input.seasonExternalId()) || blank(input.seasonName())) {
-            throw new IllegalArgumentException("Competition and current-season provider identifiers and names are required.");
+                || blank(input.seasonExternalId()) || input.startDate() == null || input.endDate() == null) {
+            throw new IllegalArgumentException("Competition and provider season identifiers, plus season dates, are required.");
         }
-        if (input.startDate() != null && input.endDate() != null && input.startDate().isAfter(input.endDate())) {
+        if (input.startDate().isAfter(input.endDate())) {
             throw new IllegalArgumentException("Season start date must not be after its end date.");
         }
+        SeasonLabelGenerator.fromDates(input.startDate(), input.endDate());
     }
 
     private static boolean blank(String value) {
         return value == null || value.isBlank();
     }
 
-    private record ApprovedCompetition(String name, String shortName, String countryName, String countryCode) { }
+    private record ApprovedCompetition(String externalId, String name, String shortName, String countryName,
+            String countryCode) { }
 
     public record CompetitionInput(String code, String externalId, String name, String seasonExternalId,
-            String seasonName, LocalDate startDate, LocalDate endDate, String rawDataJson) { }
+            LocalDate startDate, LocalDate endDate, String rawDataJson) {
+        /** Application-generated display value; never use this label as the provider season ID. */
+        public String seasonDisplayLabel() {
+            return SeasonLabelGenerator.fromDates(startDate, endDate);
+        }
+    }
 
     public record CompetitionResult(String code, UUID competitionId, UUID seasonId,
             String externalId, String seasonExternalId) { }

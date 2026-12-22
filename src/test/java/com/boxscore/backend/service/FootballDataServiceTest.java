@@ -34,4 +34,11 @@ class FootballDataServiceTest {
         assertThat(service.getTeamMatches(2).getBody().path("matches").isArray()).isTrue();
         assertThat(service.getTeams("Team").getBody().path("teams").get(0).path("id").asLong()).isEqualTo(2L);
     }
+
+    @Test void preservesUnknownProviderFieldsInSuccessfulProxyBody() throws Exception {
+        when(client.getTeam(2)).thenReturn("{\"id\":2,\"name\":\"Team\",\"providerExtension\":{\"value\":\"kept\"}}");
+
+        assertThat(service.getTeam(2).getBody().path("providerExtension").path("value").asText())
+                .isEqualTo("kept");
+    }
 }
