@@ -6,6 +6,8 @@
 
 Provider identity and account/API catalogue evidence are now established. No production Supabase database was contacted and no production catalogue records were created.
 
+Historical authenticated API success is distinct from the latest re-verification: the attempt on 2026-12-23 03:10 +07:00 resolved DNS but failed at TCP, before TLS or HTTP, and attempted none of the six GETs. Its inner socket exception was not captured. The earlier HTTP 200 evidence remains historical and was not reconfirmed by that blocked attempt.
+
 ## 1. Approved provider identity
 
 | Field | Approved value |
@@ -33,7 +35,7 @@ The authenticated `/competitions` request and all five individual competition re
 
 The API response did not contain a season `name` field. The application derives `2026/27` from each actual start/end date and stores it as the canonical season display name. It is not represented as a provider-supplied value. The numeric provider season ID remains in `integration.season_refs.external_id`.
 
-The initial sandbox TCP request was denied by socket permissions. An unsandboxed TCP connection to port 443 succeeded and the six authenticated GETs returned HTTP 200. No API calls beyond those six were needed.
+In the earlier successful verification, an unsandboxed TCP connection to port 443 succeeded and the six authenticated GETs returned HTTP 200. The latest re-verification did not repeat those results; see the dated note above and the provider API evidence report.
 
 ## 3. Free-tier request governance
 
@@ -45,7 +47,7 @@ At quota exhaustion, the request is not sent and the API returns HTTP 429 with `
 
 Disposable PostgreSQL integration tests cover admission, exhaustion, retry duration, two independent limiter instances, concurrent admission, expired rows, restart persistence, unrelated provider isolation, and infrastructure unavailability. Client/error-handler tests verify rejected calls do not reach the HTTP client, successful admissions do, provider 429 is not retried, and auth failures remain distinct.
 
-No response cache exists or was added. Cache freshness remains a separate product decision. Production use requires the deployed database to have V4 `ops.provider_request_log`, the `FOOTBALL_DATA_ORG` provider row, and runtime `SELECT`/`INSERT` access that works under its RLS/grants. Those production facts were not verified here; failure is closed. No production database was contacted.
+No response cache exists or was added. Cache freshness remains a separate product decision. Production use requires the deployed database to have V4 `ops.provider_request_log`, the `FOOTBALL_DATA_ORG` provider row, schema `USAGE`, and runtime `SELECT`, `INSERT`, and cleanup `DELETE` access that works under its RLS/grants. Those production facts were not verified here; failure is closed. No production database was contacted.
 
 ## 4. Season label and schema
 
@@ -53,10 +55,10 @@ No response cache exists or was added. Cache freshness remains a separate produc
 
 ## 5. Gate 2 verification status and remaining work
 
-1. PostgreSQL 17/Testcontainers verification completed on 2026-12-19: all 19 catalogue integration tests and all 5 shared-limiter integration tests passed, with no failures, errors, or skips. The complete Maven suite passed 66 tests with no skips.
+1. PostgreSQL 17/Testcontainers verification completed on 2026-12-19: all 19 catalogue integration tests and all 5 shared-limiter integration tests passed, with no failures, errors, or skips. The complete Maven suite passed 66 tests with no skips. These are historical results. The subsequent 77-test Gate 2/3 run is also historical; the latest offline Docker acceptance run passed 94 tests, 0 failures, 0 errors, and 0 skipped, including 19 catalogue, 9 shared-limiter, and 17 fixture ingestion tests.
 2. Local shared quota control is implemented and verified against disposable PostgreSQL. Production schema/provider-row/grant readiness remains unverified.
 3. Perform a target-database provider/reference preflight before any future production bootstrap. No target database was inspected.
 
 ## Decision
 
-**OPEN — PROVIDER EVIDENCE, CATALOGUE TESTS, AND LOCAL SHARED REQUEST GOVERNANCE ARE COMPLETE; PRODUCTION LIMITER DATABASE READINESS AND PRE-BOOTSTRAP TARGET PREFLIGHT REMAIN UNVERIFIED.** International Friendlies remains excluded. No production catalogue data has been created.
+**OPEN — OFFLINE IMPLEMENTATION AND ACCEPTANCE: PASS; TARGET DATABASE PREFLIGHT: BLOCKED/OUTSTANDING.** Historical provider evidence, catalogue tests, and local shared request governance are recorded. The latest provider re-verification was blocked before HTTP. Production schema, identity/reference state, runtime roles, grants and RLS remain unverified. International Friendlies remains excluded. No production catalogue data has been created.

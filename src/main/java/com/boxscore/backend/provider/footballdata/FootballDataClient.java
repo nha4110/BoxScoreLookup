@@ -2,13 +2,13 @@ package com.boxscore.backend.provider.footballdata;
 
 import java.net.URI;
 import java.util.Map;
+import java.util.Objects;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -32,12 +32,13 @@ public class FootballDataClient {
             @Value("${FOOTBALL_API_KEY:}") String apiKey,
             FootballDataRateLimiter rateLimiter) {
         var requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(connectTimeout);
-        requestFactory.setReadTimeout(responseTimeout);
-        this.client = builder.baseUrl(baseUrl).requestFactory(requestFactory).build();
+        requestFactory.setConnectTimeout(Objects.requireNonNull(connectTimeout, "connectTimeout"));
+        requestFactory.setReadTimeout(Objects.requireNonNull(responseTimeout, "responseTimeout"));
+        this.client = builder.baseUrl(Objects.requireNonNull(baseUrl, "baseUrl")).requestFactory(requestFactory).build();
         this.apiKey = apiKey;
         this.rateLimiter = rateLimiter;
-        log.info("STARTUP_STAGE=football_api_initialized baseUrl={} apiKeyConfigured={}", baseUrl, !apiKey.isBlank());
+        log.info("STARTUP_STAGE=football_api_initialized baseUrl={} apiKeyConfigured={}", baseUrl,
+                apiKey != null && !apiKey.isBlank());
     }
 
     FootballDataClient(RestClient client, String apiKey, FootballDataRateLimiter rateLimiter) {
@@ -48,9 +49,13 @@ public class FootballDataClient {
 
     public String getCompetitionStandings(String code) { return get("/competitions/{code}/standings", Map.of(), code); }
     public String getCompetitionMatches(String code, String dateFrom, String dateTo) {
+        return getCompetitionMatches(code, dateFrom, dateTo, () -> { });
+    }
+    /** Invokes {@code onUpstreamAttempt} after quota admission and immediately before each transport attempt. */
+    public String getCompetitionMatches(String code, String dateFrom, String dateTo, Runnable onUpstreamAttempt) {
         var query = new java.util.LinkedHashMap<String, String>();
         add(query, "dateFrom", dateFrom); add(query, "dateTo", dateTo);
-        return get("/competitions/{code}/matches", query, code);
+        return get("/competitions/{code}/matches", query, onUpstreamAttempt, code);
     }
     public String getMatch(long id) { return get("/matches/{id}", Map.of(), id); }
     public String getTeam(long id) { return get("/teams/{id}", Map.of(), id); }
@@ -61,6 +66,10 @@ public class FootballDataClient {
     }
 
     private String get(String path, Map<String, String> query, Object... variables) {
+        return get(path, query, () -> { }, variables);
+    }
+
+    private String get(String path, Map<String, String> query, Runnable onUpstreamAttempt, Object... variables) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new FootballDataError(FootballDataError.Kind.AUTHENTICATION, 503,
                     "Football-Data.org credentials are not configured.", null);
@@ -71,13 +80,14 @@ public class FootballDataClient {
                     .header("X-Auth-Token", apiKey)
                     .accept(MediaType.APPLICATION_JSON);
             rateLimiter.acquire();
+            onUpstreamAttempt.run();
             return requestSpec
                     .retrieve()
-                    .onStatus(HttpStatusCode::isError, (request, response) -> {
+                    .onStatus(status -> status.isError(), (request, response) -> {
                         int status = response.getStatusCode().value();
                         FootballDataError.Kind kind = classify(status);
                         // Do not read or log upstream body; providers may echo sensitive request context.
-                        throw new FootballDataError(kind, status, safeMessage(kind), null,
+                        throw new FootballDataError(kind, status, Objects.requireNonNull(safeMessage(kind)), null,
                                 status == 429 ? retryAfterSeconds(response.getHeaders()) : null);
                     })
                     .body(String.class);
@@ -93,9 +103,10 @@ public class FootballDataClient {
     }
 
     private static URI buildUri(UriBuilder builder, String path, Map<String, String> query, Object... variables) {
-        UriBuilder uri = builder.path(path);
-        query.forEach(uri::queryParam);
-        return uri.build(variables);
+        UriBuilder uri = Objects.requireNonNull(builder, "builder")
+                .path(Objects.requireNonNull(path, "path"));
+        Objects.requireNonNull(query, "query").forEach(uri::queryParam);
+        return uri.build(Objects.requireNonNull(variables, "variables"));
     }
 
     private static void add(Map<String, String> query, String key, String value) {

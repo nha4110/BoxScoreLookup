@@ -25,6 +25,12 @@ public class CatalogBootstrap {
             "SA", new ApprovedCompetition("2019", "Serie A", "Serie A", "Italy", "IT"),
             "FL1", new ApprovedCompetition("2015", "Ligue 1", "Ligue 1", "France", "FR"));
 
+    /** Returns the approved provider ID for a competition code, or {@code null} when unsupported. */
+    public static String approvedProviderCompetitionId(String code) {
+        ApprovedCompetition approved = APPROVED.get(code);
+        return approved == null ? null : approved.externalId();
+    }
+
     private final CatalogBootstrapRepository repository;
 
     public CatalogBootstrap(CatalogBootstrapRepository repository) {
@@ -64,7 +70,7 @@ public class CatalogBootstrap {
                 "Approved Football-Data.org v4 provider identity.");
         UUID sportId = repository.ensureSport(SPORT_NAME, SPORT_SLUG, "Association football.");
         var results = new java.util.ArrayList<CompetitionResult>();
-        for (CompetitionInput input : inputs.stream().sorted(java.util.Comparator.comparing(CompetitionInput::code)).toList()) {
+        for (CompetitionInput input : inputs.stream().sorted(java.util.Comparator.comparing(input -> input.code())).toList()) {
             ApprovedCompetition approved = APPROVED.get(input.code());
             UUID competitionId = repository.ensureCompetition(sportId, input, approved.shortName(),
                     approved.countryName(), approved.countryCode());

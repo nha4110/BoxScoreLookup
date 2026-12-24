@@ -10,6 +10,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 /** Strict Docker/PostgreSQL preflight included only in the gate2-acceptance Maven profile. */
 class Gate2DockerAcceptanceIT {
     @Test
+    @SuppressWarnings("resource") // Deterministically closed by the try-with-resources block below.
     void disposablePostgresCanStartForRequiredIntegrationTests() throws Exception {
         try (var postgres = new PostgreSQLContainer<>("postgres:17-alpine")
                 .withDatabaseName("gate2_acceptance")

@@ -103,9 +103,8 @@ public class HealthController {
             return new CheckResult(fallbackEndpoint, matchesResponse);
         }
 
-        JsonNode matches = matchesResponse.getBody() == null
-                ? null
-                : matchesResponse.getBody().path("matches");
+        JsonNode responseBody = matchesResponse.getBody();
+        JsonNode matches = responseBody == null ? null : responseBody.path("matches");
         if (matches == null || !matches.isArray()) {
             throw new IllegalStateException("Could not resolve a sample match ID from the PL matches response.");
         }

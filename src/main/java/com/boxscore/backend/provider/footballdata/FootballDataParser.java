@@ -107,7 +107,7 @@ public class FootballDataParser {
                 score == null || score.halfTime() == null ? null
                         : new FootballDataNormalized.Score(score.halfTime().home(), score.halfTime().away()),
                 score == null ? null : score.winner(),
-                match.referees() == null ? List.of() : match.referees().stream().map(FootballDataDtos.Referee::name).toList(),
+                match.referees() == null ? List.of() : match.referees().stream().map(referee -> referee.name()).toList(),
                 match.lastUpdated());
     }
 

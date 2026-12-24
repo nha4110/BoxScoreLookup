@@ -96,7 +96,7 @@ Local verification uses disposable PostgreSQL 17 and covers independent limiter 
 
 ## E. Latest local Docker acceptance results
 
-The latest confirmed Docker acceptance run completed with **71 tests, 0 failures, 0 errors, and 0 skipped**.
+The latest confirmed offline Docker acceptance run completed with **94 tests, 0 failures, 0 errors, and 0 skipped**. This extends the earlier 77-test Gate 2/3 acceptance run with fixture ingestion tests. The older 71- and 77-test totals describe their own historical runs and are superseded by this acceptance result.
 
 | Test class | Passed |
 |---|---:|
@@ -108,16 +108,20 @@ The latest confirmed Docker acceptance run completed with **71 tests, 0 failures
 | `DatabaseStartupCheckTest` | 7 |
 | `FootballDataClientTest` | 7 |
 | `FootballDataErrorHandlerTest` | 3 |
-| `FootballDataParserTest` | 3 |
+| `FootballDataParserTest` | 8 |
 | `FootballDataRateLimiterIntegrationTest` | 9 |
 | `Gate2DockerAcceptanceIT` | 1 |
-| `FootballDataServiceTest` | 1 |
-| **Total** | **71** |
+| `FootballDataServiceTest` | 2 |
+| `FixtureImportIntegrationTest` | 14 |
+| `FixtureTransactionRollbackIntegrationTest` | 1 |
+| `FixtureStatusMapperTest` | 1 |
+| `ManualFixtureImportRunnerTest` | 1 |
+| **Total** | **94** |
 
 These are local tests against disposable PostgreSQL/Docker infrastructure. They do not verify production database state or independently reconfirm provider API access.
 
 ## F. Production assumptions and Gate 2 status
 
-Production assumptions remain unverified. The production database has not been contacted. The `FOOTBALL_DATA_ORG` provider identity row and runtime permissions/RLS for the limiter's `SELECT` and `INSERT` have not been verified there. No production catalogue records have been created or modified. No target-database preflight has been completed.
+Production assumptions remain unverified. The production database has not been contacted. The `FOOTBALL_DATA_ORG` provider identity row and runtime permissions/RLS for the limiter's `SELECT`, `INSERT`, and cleanup `DELETE` on `ops.provider_request_log` (plus required schema `USAGE`) have not been verified there. No production catalogue records have been created or modified. No target-database preflight has been completed.
 
-**Gate 2 remains OPEN pending target-database preflight.** Historical provider API verification succeeded for all five approved competitions and included the current-season IDs and dates above. The latest provider re-verification remains BLOCKED before HTTP and did not reconfirm those results. Local Docker acceptance passed at 71/71, but it does not close the production preflight or latest connectivity blocker.
+**Gate 2 remains OPEN pending target-database preflight.** Historical provider API verification succeeded for all five approved competitions and included the current-season IDs and dates above. The latest provider re-verification remains BLOCKED before HTTP and did not reconfirm those results. Local Docker acceptance passed at 94/94, but it does not close the production preflight or independently reconfirm provider connectivity.

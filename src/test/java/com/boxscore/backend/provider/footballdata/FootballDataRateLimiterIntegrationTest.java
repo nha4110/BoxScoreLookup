@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
+import java.util.Objects;
 import java.time.OffsetDateTime;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -28,6 +29,7 @@ import org.testcontainers.utility.MountableFile;
 @Testcontainers(disabledWithoutDocker = true)
 class FootballDataRateLimiterIntegrationTest {
     @Container
+    @SuppressWarnings("resource") // Lifecycle owned by the JUnit 5 @Testcontainers extension.
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
             .withCopyFileToContainer(MountableFile.forClasspathResource("schema_v4.sql"),
                     "/docker-entrypoint-initdb.d/01-boxscore-v4.sql")
@@ -40,7 +42,8 @@ class FootballDataRateLimiterIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        var dataSource = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        var dataSource = new DriverManagerDataSource(Objects.requireNonNull(POSTGRES.getJdbcUrl()),
+                Objects.requireNonNull(POSTGRES.getUsername()), Objects.requireNonNull(POSTGRES.getPassword()));
         jdbc = new JdbcTemplate(dataSource);
         transactionManager = new DataSourceTransactionManager(dataSource);
         transactions = new TransactionTemplate(transactionManager);
@@ -131,7 +134,8 @@ class FootballDataRateLimiterIntegrationTest {
     @Test
     void independentReservationCommitsAndReleasesAdvisoryLockBeforeHttpAndSurvivesOuterRollback() {
         var probeDataSource = new DriverManagerDataSource(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+                Objects.requireNonNull(POSTGRES.getJdbcUrl()), Objects.requireNonNull(POSTGRES.getUsername()),
+                Objects.requireNonNull(POSTGRES.getPassword()));
         var probeJdbc = new JdbcTemplate(probeDataSource);
         var builder = RestClient.builder();
         var server = MockRestServiceServer.bindTo(builder).build();
@@ -169,7 +173,7 @@ class FootballDataRateLimiterIntegrationTest {
             jdbc.execute("GRANT SELECT ON integration.providers TO " + role);
             jdbc.execute("GRANT SELECT, DELETE ON ops.provider_request_log TO " + role);
             var restrictedDataSource = new DriverManagerDataSource(
-                    POSTGRES.getJdbcUrl(), role, "test-only-password");
+                    Objects.requireNonNull(POSTGRES.getJdbcUrl()), role, "test-only-password");
             var restrictedManager = new DataSourceTransactionManager(restrictedDataSource);
             var restrictedLimiter = new FootballDataRateLimiter(new JdbcTemplate(restrictedDataSource), restrictedManager);
             var builder = RestClient.builder();
@@ -181,8 +185,9 @@ class FootballDataRateLimiterIntegrationTest {
                     .satisfies(error -> {
                         var response = new FootballDataErrorHandler().handle((FootballDataError) error);
                         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-                        assertThat(response.getBody().get("error")).isEqualTo("LIMITER_UNAVAILABLE");
-                        assertThat(response.getBody().get("message")).doesNotContain("permission", role, "test-only-password");
+                        var body = Objects.requireNonNull(response.getBody());
+                        assertThat(body.get("error")).isEqualTo("LIMITER_UNAVAILABLE");
+                        assertThat(body.get("message")).doesNotContain("permission", role, "test-only-password");
                     });
             server.verify();
         } finally {
@@ -216,7 +221,8 @@ class FootballDataRateLimiterIntegrationTest {
     }
 
     private void assertBoundary(long ageMillis, boolean expectedRejected) {
-        OffsetDateTime anchor = jdbc.queryForObject("SELECT clock_timestamp()", OffsetDateTime.class);
+        OffsetDateTime anchor = Objects.requireNonNull(
+                jdbc.queryForObject("SELECT clock_timestamp()", OffsetDateTime.class));
         OffsetDateTime activeTime = anchor.minusSeconds(1);
         OffsetDateTime candidateTime = anchor.minusNanos(ageMillis * 1_000_000L);
         jdbc.update("INSERT INTO ops.provider_request_log "
@@ -245,7 +251,7 @@ class FootballDataRateLimiterIntegrationTest {
     }
 
     private int requestCount(UUID providerId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM ops.provider_request_log WHERE provider_id = ? "
-                + "AND request_started_at > clock_timestamp() - INTERVAL '60 seconds'", Integer.class, providerId);
+        return Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*) FROM ops.provider_request_log WHERE provider_id = ? "
+                + "AND request_started_at > clock_timestamp() - INTERVAL '60 seconds'", Integer.class, providerId));
     }
 }

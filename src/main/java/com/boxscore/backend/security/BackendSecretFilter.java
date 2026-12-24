@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.lang.NonNull;
 
 @Component
 @Profile({"api", "default"})
@@ -41,16 +42,16 @@ public class BackendSecretFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected boolean shouldNotFilter(HttpServletRequest request) {
+    protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
         String path = request.getServletPath();
         return !path.equals(FOOTBALL_API_PATH) && !path.startsWith(FOOTBALL_API_PATH + "/");
     }
 
     @Override
     protected void doFilterInternal(
-            HttpServletRequest request,
-            HttpServletResponse response,
-            FilterChain filterChain) throws ServletException, IOException {
+            @NonNull HttpServletRequest request,
+            @NonNull HttpServletResponse response,
+            @NonNull FilterChain filterChain) throws ServletException, IOException {
         String providedSecret = request.getHeader(SECRET_HEADER);
         if (providedSecret == null || !MessageDigest.isEqual(
                 backendSecret.getBytes(StandardCharsets.UTF_8),

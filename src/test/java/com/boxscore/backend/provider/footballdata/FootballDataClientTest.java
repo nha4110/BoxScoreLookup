@@ -127,8 +127,9 @@ class FootballDataClientTest {
                 () -> client.getTeam(1));
         var response = new FootballDataErrorHandler().handle(error);
         assertThat(response.getStatusCode().value()).isEqualTo(503);
-        assertThat(response.getBody().get("error")).isEqualTo("LIMITER_UNAVAILABLE");
-        assertThat(response.getBody().get("message")).doesNotContain("127.0.0.1", "test-secret");
+        var body = java.util.Objects.requireNonNull(response.getBody());
+        assertThat(body.get("error")).isEqualTo("LIMITER_UNAVAILABLE");
+        assertThat(body.get("message")).doesNotContain("127.0.0.1", "test-secret");
         server.verify();
     }
 

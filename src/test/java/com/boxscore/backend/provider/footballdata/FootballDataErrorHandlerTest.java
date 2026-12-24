@@ -2,6 +2,8 @@ package com.boxscore.backend.provider.footballdata;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Objects;
+
 import org.junit.jupiter.api.Test;
 
 class FootballDataErrorHandlerTest {
@@ -33,7 +35,8 @@ class FootballDataErrorHandlerTest {
                 503, "capacity unavailable", new IllegalStateException("database internals")));
 
         assertThat(response.getStatusCode().value()).isEqualTo(503);
-        assertThat(response.getBody()).containsEntry("error", "LIMITER_UNAVAILABLE");
-        assertThat(response.getBody().get("message")).doesNotContain("database internals");
+        var body = Objects.requireNonNull(response.getBody(), "error response body");
+        assertThat(body).containsEntry("error", "LIMITER_UNAVAILABLE");
+        assertThat(body.get("message")).doesNotContain("database internals");
     }
 }

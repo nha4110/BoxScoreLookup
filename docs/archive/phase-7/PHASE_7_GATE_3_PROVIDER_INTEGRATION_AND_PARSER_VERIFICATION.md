@@ -4,7 +4,7 @@
 
 **`GATE 3 PASSED — LOCAL PROVIDER MOCK, PARSER, PROXY, AND DOCKER ACCEPTANCE VERIFICATION`**
 
-The latest full Gate 2 acceptance profile passed with **77 tests, 0 failures, 0 errors, and 0 skipped**. The earlier Docker error was an execution-context permission issue: the ordinary process could not access `\\.\pipe\docker_engine`, while a read-only elevated Docker check reached Docker Engine 28.2.2. The focused PostgreSQL integration selection and full acceptance profile then passed under elevated access. No Docker ACL, endpoint, or project configuration was changed.
+The latest full offline acceptance profile passed with **94 tests, 0 failures, 0 errors, and 0 skipped**, including the new fixture ingestion implementation tests. The earlier 77-test Gate 2 acceptance run remains historical. The earlier Docker error was an execution-context permission issue: the ordinary process could not access `\\.\pipe\docker_engine`, while a read-only elevated Docker check reached Docker Engine 28.2.2. The focused PostgreSQL integration selection and full acceptance profile then passed under elevated access. No Docker ACL, endpoint, or project configuration was changed.
 
 No live Football-Data.org request or production database connection was made. Mocked fixtures remain local contract evidence only; they do not verify provider entitlement or exact authenticated provider payloads.
 
@@ -29,7 +29,7 @@ All provider calls go through `FootballDataClient`; its shared `get` path invoke
 - `FootballDataParserTest` covers the requested missing/null structures, preserves legitimate empty collections and optional null tables, and retains zero/null distinction checks.
 - The existing `FootballDataServiceTest` proxy-field regression confirms unknown provider fields survive the successful proxy response.
 
-No controller, route, transport, provider mapping, shared limiter, database schema, or persistence behavior was changed. No synchronization jobs, scheduling, leases, checkpoints, schema migrations, or Gate 4 work were introduced.
+At the time of this Gate 3 verification, no controller, route, transport, provider mapping, shared limiter, database schema, or persistence behavior was changed, and no Gate 4 work had been introduced. A subsequent separately scoped task added manual, worker-only fixture persistence using existing V4 structures; it did not change this Gate 3 contract or make a production connection.
 
 ## Test evidence
 
@@ -57,7 +57,7 @@ Full Gate 2 acceptance profile:
 mvn -o "-Dmaven.repo.local=D:\GitHub\BoxScoreLookup\target\m2-repository" -Pgate2-acceptance test
 ```
 
-Result: **77 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS.** This includes the Docker smoke test and all selected PostgreSQL integration tests. Gate 2 compatibility tests did not regress.
+Result on 2026-12-23: **94 tests, 0 failures, 0 errors, 0 skipped; BUILD SUCCESS.** This includes the Docker smoke test, all selected Gate 2/3 PostgreSQL integration tests, and fixture ingestion integration tests against disposable PostgreSQL. The 77-test result from the earlier Gate 2 run is historical and superseded for overall local acceptance totals.
 
 Mockito emitted its self-attachment/dynamic Java agent warning. It was not suppressed, and no project configuration change was made to address it.
 
@@ -67,4 +67,4 @@ The final recheck confirmed all six routes retain their existing controller/serv
 
 Provider fixtures are hand-authored sanitized examples. Exact live provider response behavior and account entitlement remain unverified. Provider quota-header behavior has not been rechecked with live requests. No live provider request was made.
 
-Gate 2 remains independently **OPEN** pending target-database preflight. The production database was not contacted, and its provider identity row and runtime permissions/RLS remain unverified. Gate 4 has not started.
+Gate 2 remains independently **OPEN** pending target-database preflight. The production database was not contacted, and its provider identity row and runtime permissions/RLS remain unverified. Gate 4 local implementation and acceptance are recorded separately; production activation remains blocked.

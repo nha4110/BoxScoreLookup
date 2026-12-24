@@ -3,9 +3,11 @@
 Audit date: 2026-12-23  
 Scope: read-only source, test, schema, and existing Surefire report inspection. No source code, tests, or schema files were changed; `.env` and credentials were not read. No database or provider API was contacted. Docker/Hyper-V were not started during this audit.
 
+**Historical snapshot note:** This audit records the state before the subsequent approved limiter transaction-isolation hardening and Gate 3 acceptance run. Its `REQUIRED` propagation finding, five-test limiter count, and 66-test suite count are historical and are superseded by the later implementation and 2026-12-23 Docker acceptance evidence. The current limiter uses `PROPAGATION_REQUIRES_NEW`; the later PostgreSQL integration test verifies commit-before-HTTP, advisory-lock release, and survival across outer rollback. The latest full acceptance profile records 77 tests with no failures, errors, or skips. Production database preflight remains outstanding.
+
 ## A. Executive verdict
 
-**FAIL — MATERIAL ISSUES FOUND**
+**Historical result: FAIL — MATERIAL ISSUES FOUND AT AUDIT TIME.** The transaction propagation finding below was later fixed and regression-tested; this section must not be read as the current implementation verdict.
 
 The normal current controller → `FootballDataService` → `FootballDataClient` path has no active Spring transaction, so `TransactionTemplate` completes its reservation transaction before the HTTP request in that path. However, `TransactionTemplate` defaults to `PROPAGATION_REQUIRED`. If a caller invokes the client inside an existing transaction, admission participates in that transaction: the advisory lock can remain held across the provider HTTP call, and the reservation can later roll back after a request was sent. The implementation therefore does not guarantee the claimed commit-before-send behavior for every invocation context.
 
@@ -85,7 +87,7 @@ The advisory key is a hard-coded constant, stable across instances and restarts.
 
 ### Tests executed during this audit
 
-**None.** The prompt asked not to rerun tests unless necessary. Docker/Hyper-V have not been started since the laptop reset, so no new container-backed result was attempted.
+**None during the audit snapshot.** Docker/Hyper-V had not been started after the laptop reset at that point, so no container-backed result was attempted during this audit. A later confirmed Docker acceptance run is documented in the Gate 3 and provider evidence reports.
 
 ### Existing test report artifacts inspected
 

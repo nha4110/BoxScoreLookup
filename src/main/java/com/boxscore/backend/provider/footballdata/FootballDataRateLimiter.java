@@ -1,6 +1,7 @@
 package com.boxscore.backend.provider.footballdata;
 
 import java.time.OffsetDateTime;
+import java.util.Objects;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -24,7 +25,7 @@ public class FootballDataRateLimiter {
 
     public FootballDataRateLimiter(JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
-        this.reservationTransaction = new TransactionTemplate(transactionManager);
+        this.reservationTransaction = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.reservationTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 

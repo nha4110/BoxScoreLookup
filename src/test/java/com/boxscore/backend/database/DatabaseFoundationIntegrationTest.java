@@ -41,6 +41,7 @@ import org.testcontainers.utility.MountableFile;
 class DatabaseFoundationIntegrationTest {
 
     @Container
+    @SuppressWarnings("resource") // Lifecycle owned by the JUnit 5 @Testcontainers extension.
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
             .withCopyFileToContainer(
                     MountableFile.forClasspathResource("schema_v4.sql"),
@@ -51,9 +52,9 @@ class DatabaseFoundationIntegrationTest {
 
     @DynamicPropertySource
     static void datasourceProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.url", () -> java.util.Objects.requireNonNull(POSTGRES.getJdbcUrl()));
+        registry.add("spring.datasource.username", () -> java.util.Objects.requireNonNull(POSTGRES.getUsername()));
+        registry.add("spring.datasource.password", () -> java.util.Objects.requireNonNull(POSTGRES.getPassword()));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "2");
         registry.add("spring.datasource.hikari.minimum-idle", () -> "0");
     }
@@ -86,7 +87,7 @@ class DatabaseFoundationIntegrationTest {
 
         var activeSports = sportRepository.findActive();
         assertThat(activeSports)
-                .extracting(Sport::id)
+                .extracting(sport -> sport.id())
                 .contains(activeId)
                 .doesNotContain(inactiveId);
         Sport activeSport = activeSports.stream()

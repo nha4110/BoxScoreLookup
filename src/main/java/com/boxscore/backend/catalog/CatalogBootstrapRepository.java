@@ -1,11 +1,13 @@
 package com.boxscore.backend.catalog;
 
+import java.util.Objects;
 import java.util.UUID;
 
 import com.boxscore.backend.catalog.CatalogBootstrap.CompetitionInput;
 import com.boxscore.backend.catalog.CatalogBootstrap.IdentityConflictException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -84,10 +86,11 @@ public class CatalogBootstrapRepository {
             if (byCode == null || !byCode.equals(byName)) {
                 throw new IdentityConflictException("Existing competition code/name identity conflicts for " + input.code() + ".");
             }
-            CompetitionMetadata existing = jdbc.queryForObject(
+            CompetitionMetadata existing = Objects.requireNonNull(jdbc.queryForObject(
                     "SELECT short_name, country_name, country_code FROM catalog.competitions WHERE id = ?",
                     (rs, row) -> new CompetitionMetadata(rs.getString("short_name"),
-                            rs.getString("country_name"), rs.getString("country_code")), byCode);
+                            rs.getString("country_name"), rs.getString("country_code")), byCode),
+                    "Resolved competition must have metadata.");
             if (conflicts(existing.shortName(), shortName)
                     || conflicts(existing.countryName(), countryName)
                     || conflicts(existing.countryCode(), countryCode)) {
@@ -116,10 +119,11 @@ public class CatalogBootstrapRepository {
                     + "VALUES (?, ?, ?, ?, ?, FALSE) RETURNING id", UUID.class, sportId, competitionId,
                     input.seasonDisplayLabel(), input.startDate(), input.endDate());
         }
-        SeasonIdentity existing = jdbc.queryForObject("SELECT sport_id, start_date, end_date FROM catalog.seasons WHERE id = ? FOR UPDATE",
+        SeasonIdentity existing = Objects.requireNonNull(jdbc.queryForObject("SELECT sport_id, start_date, end_date FROM catalog.seasons WHERE id = ? FOR UPDATE",
                 (rs, row) -> new SeasonIdentity(rs.getObject("sport_id", UUID.class),
                         rs.getObject("start_date", java.time.LocalDate.class),
-                        rs.getObject("end_date", java.time.LocalDate.class)), seasonId);
+                        rs.getObject("end_date", java.time.LocalDate.class)), seasonId),
+                "Resolved season must exist while locked.");
         if (!sportId.equals(existing.sportId())
                 || (existing.startDate() != null && !existing.startDate().equals(input.startDate()))
                 || (existing.endDate() != null && !existing.endDate().equals(input.endDate()))) {
@@ -174,8 +178,9 @@ public class CatalogBootstrapRepository {
                 + "VALUES (?, ?, ?, ?::jsonb)", providerId, seasonId, input.seasonExternalId(), input.rawDataJson());
     }
 
+    @Nullable
     private UUID findId(String sql, Object... args) {
-        try { return jdbc.queryForObject(sql, UUID.class, args); }
+        try { return jdbc.queryForObject(Objects.requireNonNull(sql, "sql"), UUID.class, args); }
         catch (EmptyResultDataAccessException exception) { return null; }
     }
 

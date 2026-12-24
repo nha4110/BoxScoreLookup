@@ -28,6 +28,7 @@ import org.testcontainers.utility.MountableFile;
 })
 class CatalogBootstrapIntegrationTest {
     @Container
+    @SuppressWarnings("resource") // Lifecycle owned by the JUnit 5 @Testcontainers extension.
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine")
             .withCopyFileToContainer(MountableFile.forClasspathResource("schema_v4.sql"),
                     "/docker-entrypoint-initdb.d/01-boxscore-v4.sql")
@@ -35,9 +36,9 @@ class CatalogBootstrapIntegrationTest {
 
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.url", () -> java.util.Objects.requireNonNull(POSTGRES.getJdbcUrl()));
+        registry.add("spring.datasource.username", () -> java.util.Objects.requireNonNull(POSTGRES.getUsername()));
+        registry.add("spring.datasource.password", () -> java.util.Objects.requireNonNull(POSTGRES.getPassword()));
     }
 
     @Autowired CatalogBootstrap bootstrap;
@@ -95,9 +96,9 @@ class CatalogBootstrapIntegrationTest {
         var first = bootstrap.bootstrap(CatalogBootstrap.PROVIDER_CODE, verified);
         var second = bootstrap.bootstrap(CatalogBootstrap.PROVIDER_CODE, verified);
 
-        assertThat(first.competitions()).extracting(CatalogBootstrap.CompetitionResult::externalId)
+        assertThat(first.competitions()).extracting(result -> result.externalId())
                 .containsExactly("2002", "2015", "2014", "2021", "2019");
-        assertThat(first.competitions()).extracting(CatalogBootstrap.CompetitionResult::seasonExternalId)
+        assertThat(first.competitions()).extracting(result -> result.seasonExternalId())
                 .containsExactly("2522", "2497", "2518", "2502", "2494");
         assertThat(second.competitions()).containsExactlyElementsOf(first.competitions());
         assertThat(jdbc.queryForList("SELECT name FROM catalog.seasons ORDER BY competition_id", String.class))
@@ -412,7 +413,8 @@ class CatalogBootstrapIntegrationTest {
     }
 
     private int count(String table) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+        return java.util.Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class),
+                "COUNT(*) must return a row.");
     }
 
     private static CatalogBootstrap.CompetitionInput input(String code, String externalId, String name,
