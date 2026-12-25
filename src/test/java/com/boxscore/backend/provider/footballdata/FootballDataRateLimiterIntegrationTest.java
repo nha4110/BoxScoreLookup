@@ -217,7 +217,7 @@ class FootballDataRateLimiterIntegrationTest {
     }
 
     private FootballDataRateLimiter limiter() {
-        return new FootballDataRateLimiter(jdbc, transactionManager);
+        return new FootballDataRateLimiter(jdbc, transactionManager, 0L, Thread::sleep);
     }
 
     private void assertBoundary(long ageMillis, boolean expectedRejected) {
@@ -248,6 +248,40 @@ class FootballDataRateLimiterIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ops.provider_request_log WHERE provider_id = ? "
                         + "AND request_started_at > ?::timestamptz - INTERVAL '60 seconds'", Integer.class,
                 footballProviderId, anchor)).isEqualTo(8);
+    }
+
+    @Test
+    void waitsAndSucceedsAfterOldestReservationExpires() {
+        for (int i = 0; i < 8; i++) {
+            jdbc.update("INSERT INTO ops.provider_request_log "
+                            + "(provider_id, request_method, request_path, request_started_at, metadata) "
+                            + "VALUES (?, 'GET', '/wait-test', clock_timestamp() - INTERVAL '59 seconds', "
+                            + "'{\"rate_limit_reservation\":true}'::jsonb)",
+                    footballProviderId);
+        }
+        var waitingLimiter = new FootballDataRateLimiter(jdbc, transactionManager, 5_000L, Thread::sleep);
+        waitingLimiter.acquire();
+        assertThat(requestCount(footballProviderId)).isEqualTo(1);
+    }
+
+    @Test
+    void interruptedWaitingAbortsSafelyAndRestoresInterruptFlag() {
+        for (int i = 0; i < 8; i++) {
+            limiter().acquire();
+        }
+        var interruptingLimiter = new FootballDataRateLimiter(jdbc, transactionManager, 5_000L, millis -> {
+            throw new InterruptedException("test interrupt");
+        });
+        try {
+            assertThatThrownBy(interruptingLimiter::acquire)
+                    .isInstanceOf(FootballDataError.class)
+                    .satisfies(error -> assertThat(((FootballDataError) error).kind())
+                            .isEqualTo(FootballDataError.Kind.APPLICATION_RATE_LIMIT));
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(requestCount(footballProviderId)).isEqualTo(8);
     }
 
     private int requestCount(UUID providerId) {

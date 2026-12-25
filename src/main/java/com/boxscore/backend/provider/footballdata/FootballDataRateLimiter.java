@@ -18,24 +18,56 @@ public class FootballDataRateLimiter {
     static final int LIMIT = 8;
     static final long WINDOW_SECONDS = 60;
     static final long LOCK_KEY = 0x464F4F5442414C44L;
+    static final long DEFAULT_MAX_WAIT_MILLIS = 70_000L;
+    private static final long RETRY_MARGIN_MILLIS = 50L;
     private static final String PROVIDER_CODE = "FOOTBALL_DATA_ORG";
+
+    @FunctionalInterface
+    interface Sleeper {
+        void sleep(long millis) throws InterruptedException;
+    }
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate reservationTransaction;
+    private final long maxWaitMillis;
+    private final Sleeper sleeper;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public FootballDataRateLimiter(JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
+        this(jdbc, transactionManager, DEFAULT_MAX_WAIT_MILLIS, Thread::sleep);
+    }
+
+    FootballDataRateLimiter(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
+            long maxWaitMillis, Sleeper sleeper) {
         this.jdbc = jdbc;
         this.reservationTransaction = new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
         this.reservationTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.maxWaitMillis = Math.max(0L, maxWaitMillis);
+        this.sleeper = Objects.requireNonNull(sleeper, "sleeper");
     }
 
     /** Called after local validation and immediately before the provider transport sends. */
     public void acquire() {
+        long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(maxWaitMillis);
         try {
-            Long retryAfter = reservationTransaction.execute(status -> reserveWithinTransaction());
-            if (retryAfter != null) {
-                throw new FootballDataError(FootballDataError.Kind.APPLICATION_RATE_LIMIT, 429,
-                        "Football-Data.org request budget is temporarily exhausted.", null, retryAfter);
+            while (true) {
+                Long retryAfter = reservationTransaction.execute(status -> reserveWithinTransaction());
+                if (retryAfter == null) {
+                    return;
+                }
+                long remainingMillis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+                if (remainingMillis <= 0L) {
+                    throw new FootballDataError(FootballDataError.Kind.APPLICATION_RATE_LIMIT, 429,
+                            "Football-Data.org request budget is temporarily exhausted.", null, retryAfter);
+                }
+                long sleepMillis = Math.min(Math.max(1L, retryAfter * 1000L + RETRY_MARGIN_MILLIS), remainingMillis);
+                try {
+                    sleeper.sleep(sleepMillis);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new FootballDataError(FootballDataError.Kind.APPLICATION_RATE_LIMIT, 429,
+                            "Interrupted while waiting for Football-Data.org request capacity.", interrupted, retryAfter);
+                }
             }
         } catch (FootballDataError error) {
             throw error;

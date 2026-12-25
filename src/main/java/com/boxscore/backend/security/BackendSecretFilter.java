@@ -24,6 +24,7 @@ public class BackendSecretFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(BackendSecretFilter.class);
 
     private static final String FOOTBALL_API_PATH = "/api/football";
+    private static final String FIXTURES_API_PATH = "/api/v1/fixtures";
     private static final String SECRET_HEADER = "X-Backend-Secret";
     private final String backendSecret;
 
@@ -44,7 +45,14 @@ public class BackendSecretFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
         String path = request.getServletPath();
-        return !path.equals(FOOTBALL_API_PATH) && !path.startsWith(FOOTBALL_API_PATH + "/");
+        if (path == null || path.isEmpty()) {
+            path = request.getRequestURI();
+        }
+        return !matchesPrefix(path, FOOTBALL_API_PATH) && !matchesPrefix(path, FIXTURES_API_PATH);
+    }
+
+    private static boolean matchesPrefix(String path, String prefix) {
+        return path.equals(prefix) || path.startsWith(prefix + "/");
     }
 
     @Override

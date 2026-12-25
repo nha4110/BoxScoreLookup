@@ -2262,6 +2262,9 @@ ON events.sport_events(sport_id, scheduled_at);
 CREATE INDEX idx_events_competition_date
 ON events.sport_events(competition_id, scheduled_at);
 
+CREATE INDEX idx_events_competition_season_date
+ON events.sport_events(competition_id, season_id, scheduled_at, id);
+
 CREATE INDEX idx_events_season
 ON events.sport_events(season_id);
 
@@ -2273,6 +2276,10 @@ ON events.event_participants(entity_id);
 
 CREATE INDEX idx_event_participants_event
 ON events.event_participants(event_id, sport_id);
+
+CREATE INDEX idx_event_participants_team_event
+ON events.event_participants(entity_id, event_id)
+WHERE entity_type = 'TEAM';
 
 CREATE INDEX idx_event_period_scores_event
 ON events.event_period_scores(event_id);
@@ -2350,6 +2357,58 @@ ON integration.season_refs(season_id);
 
 CREATE INDEX idx_venue_refs_venue
 ON integration.venue_refs(venue_id);
+
+
+-- ============================================================
+-- 49A. CANONICAL FIXTURE READ MODEL
+-- ============================================================
+
+CREATE VIEW events.v_fixtures AS
+SELECT
+    e.id AS fixture_id,
+    e.sport_id,
+    e.competition_id,
+    c.code AS competition_code,
+    c.name AS competition_name,
+    e.season_id,
+    s.name AS season_name,
+    e.scheduled_at,
+    e.status,
+    e.round_name,
+    e.matchday,
+    hp.entity_id AS home_team_id,
+    he.display_name AS home_team_name,
+    he.short_name AS home_team_short_name,
+    ht.abbreviation AS home_team_abbreviation,
+    hv.name AS home_venue_name,
+    hp.final_score AS home_score,
+    ap.entity_id AS away_team_id,
+    ae.display_name AS away_team_name,
+    ae.short_name AS away_team_short_name,
+    at.abbreviation AS away_team_abbreviation,
+    av.name AS away_venue_name,
+    ap.final_score AS away_score
+FROM events.sport_events e
+LEFT JOIN catalog.competitions c ON c.id = e.competition_id
+LEFT JOIN catalog.seasons s ON s.id = e.season_id
+LEFT JOIN events.event_participants hp
+    ON hp.event_id = e.id AND hp.sport_id = e.sport_id
+   AND hp.entity_type = 'TEAM' AND hp.is_home IS TRUE
+LEFT JOIN catalog.sport_entities he
+    ON he.id = hp.entity_id AND he.sport_id = hp.sport_id
+   AND he.entity_type = 'TEAM'
+LEFT JOIN catalog.teams ht
+    ON ht.entity_id = he.id AND ht.sport_id = he.sport_id
+LEFT JOIN catalog.venues hv ON hv.id = ht.venue_id
+LEFT JOIN events.event_participants ap
+    ON ap.event_id = e.id AND ap.sport_id = e.sport_id
+   AND ap.entity_type = 'TEAM' AND ap.is_home IS FALSE
+LEFT JOIN catalog.sport_entities ae
+    ON ae.id = ap.entity_id AND ae.sport_id = ap.sport_id
+   AND ae.entity_type = 'TEAM'
+LEFT JOIN catalog.teams at
+    ON at.entity_id = ae.id AND at.sport_id = ae.sport_id
+LEFT JOIN catalog.venues av ON av.id = at.venue_id;
 
 
 -- ============================================================

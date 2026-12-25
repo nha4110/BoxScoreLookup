@@ -86,7 +86,7 @@ class FixtureImportIntegrationTest {
         repository = new FixturePersistenceRepository(jdbc);
         var transactionManager = new DataSourceTransactionManager(dataSource);
         persistence = new FixturePersistenceService(repository, transactionManager);
-        var limiter = new FootballDataRateLimiter(jdbc, transactionManager);
+        var limiter = new FootballDataRateLimiter(jdbc, transactionManager, 0L, Thread::sleep);
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         var client = new FootballDataClient(builder.baseUrl(BASE_URL).build(), "test-only-key", limiter);
