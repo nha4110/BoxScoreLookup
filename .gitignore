@@ -1,7 +1,11 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+```gitignore
+# ============================================================
+# Dependencies
+# ============================================================
 
-# dependencies
-/node_modules
+/node_modules/
+**/node_modules/
+
 /.pnp
 .pnp.*
 .yarn/*
@@ -10,32 +14,80 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
+# ============================================================
+# Next.js
+# ============================================================
 
-# next.js
 /.next/
 /out/
 
-# production
-/build
+# ============================================================
+# Production and build output
+# ============================================================
 
-# misc
-.DS_Store
-*.pem
+/build/
+/dist/
 
-# debug
+# Maven / Java build output
+/target/
+**/target/
+
+# ============================================================
+# Testing and coverage output
+# ============================================================
+
+/coverage/
+**/coverage/
+
+/.nyc_output/
+/playwright-report/
+/test-results/
+/__screenshots__/
+
+# ============================================================
+# Environment files and secrets
+# ============================================================
+
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# ============================================================
+# Vercel
+# ============================================================
+
+.vercel/
+
+# ============================================================
+# Logs and debugging
+# ============================================================
+
+*.log
+debug.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# ============================================================
+# TypeScript
+# ============================================================
 
-# vercel
-.vercel
-
-# typescript
 *.tsbuildinfo
-next-env.d.ts
+
+# Keep next-env.d.ts tracked if generated and used by Next.js.
+
+# ============================================================
+# Operating system and editor files
+# ============================================================
+
+.DS_Store
+Thumbs.db
+.idea/
+
+# ============================================================
+# Miscellaneous
+# ============================================================
+
+*.pem
