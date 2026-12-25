@@ -1,0 +1,48 @@
+
+name: Backend CD (Manual Render Deploy)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: 'Type DEPLOY_BACKEND to trigger Render deployment'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-render:
+    name: Trigger Render deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    if: >-
+      github.ref == 'refs/heads/Backend' &&
+      github.event.inputs.confirm_deploy == 'DEPLOY_BACKEND'
+
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${RENDER_DEPLOY_HOOK_URL:-}" ]]; then
+            echo "RENDER_DEPLOY_HOOK_URL secret is not configured."
+            exit 1
+          fi
+
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            --request POST \
+            "$RENDER_DEPLOY_HOOK_URL" \
+            > /dev/null
+
+          echo "Render deploy hook triggered successfully."

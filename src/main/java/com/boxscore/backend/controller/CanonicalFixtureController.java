@@ -3,7 +3,7 @@ package com.boxscore.backend.controller;
 import java.util.List;
 
 import com.boxscore.backend.catalog.CatalogBootstrap;
-import com.boxscore.backend.events.CanonicalFixtureReadRepository;
+import com.boxscore.backend.events.CanonicalFixtureQueryService;
 import com.boxscore.backend.events.CanonicalFixtureReadRepository.FixtureSummary;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
@@ -19,10 +19,10 @@ public class CanonicalFixtureController {
 
     public record FixturesResponse(String competition, String season, int count, List<FixtureSummary> fixtures) {}
 
-    private final CanonicalFixtureReadRepository repository;
+    private final CanonicalFixtureQueryService queryService;
 
-    public CanonicalFixtureController(CanonicalFixtureReadRepository repository) {
-        this.repository = repository;
+    public CanonicalFixtureController(CanonicalFixtureQueryService queryService) {
+        this.queryService = queryService;
     }
 
     @GetMapping
@@ -33,7 +33,7 @@ public class CanonicalFixtureController {
             return ResponseEntity.badRequest().build();
         }
         String normalizedSeason = (season == null || season.isBlank()) ? null : season.trim();
-        List<FixtureSummary> fixtures = repository.findFixtures(competition, normalizedSeason);
+        List<FixtureSummary> fixtures = queryService.getFixtures(competition, normalizedSeason);
         return ResponseEntity.ok(new FixturesResponse(competition, normalizedSeason, fixtures.size(), fixtures));
     }
 }
