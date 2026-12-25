@@ -17,7 +17,7 @@ jobs:
   backend-acceptance:
     name: Backend acceptance tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -31,6 +31,25 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+
+      - name: Start and verify Docker
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking Docker service..."
+
+          if ! docker info >/dev/null 2>&1; then
+            echo "Docker is not responding. Attempting to start it..."
+            sudo systemctl start docker
+          fi
+
+          echo "Checking Docker socket..."
+          test -S /var/run/docker.sock
+
+          echo "Checking Docker client and daemon..."
+          docker version
+          docker info
 
       - name: Run Gate 2 acceptance tests
         run: mvn -B -Pgate2-acceptance test
