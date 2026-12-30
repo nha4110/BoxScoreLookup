@@ -1,3 +1,4 @@
+import { backendGet } from "@/lib/backend-client";
 import type { Competition, Match, MatchesResult } from "./types";
 
 export const COMPETITIONS: Competition[] = [
@@ -37,9 +38,8 @@ export function selectedDate(date?: string): string {
 }
 
 export function matchesUrl(from: string, to: string, competition: Competition): URL {
-  const baseUrl = process.env.BACKEND_URL || "https://boxscore-backend.fly.dev";
   const url = new URL(
-    `${baseUrl}/api/football/competitions/${competition.code}/matches`,
+    `http://backend.local/api/football/competitions/${competition.code}/matches`,
   );
   url.searchParams.set("dateFrom", from);
   url.searchParams.set("dateTo", to);
@@ -73,32 +73,28 @@ function cacheDuration(url: URL): number {
 }
 
 export async function fetchMatches(url: URL): Promise<MatchesResult> {
-  try {
-    const response = await fetch(url, {
-      headers: { "X-Backend-Secret": process.env.BACKEND_SECRET || "nha4110" },
-      next: { revalidate: cacheDuration(url) },
-    });
-    if (!response.ok) {
-      console.error(`Football fixtures request failed (HTTP ${response.status}): ${url}`);
-      return {
-        matches: [],
-        error: `Football fixtures request failed (HTTP ${response.status}).`,
-      };
-    }
-
-    const data: { matches?: Match[] } = await response.json();
-    return { matches: data.matches ?? [], error: null };
-  } catch (error) {
-    console.error("Unable to load football fixtures:", error);
-    return { matches: [], error: "Football fixtures could not be loaded." };
+  const result = await backendGet<{ matches?: Match[] }>(url.pathname, {
+    params: {
+      dateFrom: url.searchParams.get("dateFrom"),
+      dateTo: url.searchParams.get("dateTo"),
+    },
+    revalidate: cacheDuration(url),
+  });
+  if (!result.ok) {
+    console.error(`Football fixtures request failed (HTTP ${result.status}).`);
+    return {
+      matches: [],
+      error: result.message,
+    };
   }
+  return { matches: result.data.matches ?? [], error: null };
 }
 
 export function sortAndNormalizeMatches(
   matches: Match[],
   selectedCompetition: Competition,
 ): Match[] {
-  const unique = new Map<number, Match>();
+  const unique = new Map<number | string, Match>();
   for (const match of matches) {
     const competition =
       COMPETITIONS.find((item) => item.code === match.competition.code) ??

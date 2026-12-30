@@ -1,26 +1,17 @@
 import Link from "next/link";
+import { backendGet } from "@/lib/backend-client";
 import { leagueSlug } from "./fixtures-data";
 import type { Competition, Standing } from "./types";
 
 export async function StandingsInsights({ competition }: { competition: Competition }) {
-  const baseUrl = process.env.BACKEND_URL || "https://boxscore-backend.fly.dev";
-  const url = `${baseUrl}/api/football/competitions/${competition.code}/standings`;
-  let standings: Standing[] = [];
-  try {
-    const response = await fetch(url, {
-      headers: { "X-Backend-Secret": process.env.BACKEND_SECRET || "nha4110" },
-      next: { revalidate: 3600 },
-    });
-    if (!response.ok) {
-      console.error(`Football standings request failed (HTTP ${response.status}): ${url}`);
-    } else {
-      const data: { standings?: { table?: Standing[] }[] } =
-        await response.json();
-      standings = data.standings?.[0]?.table ?? [];
-    }
-  } catch (error) {
-    console.error(`Unable to load ${competition.name} standings:`, error);
+  const result = await backendGet<{ standings?: { table?: Standing[] }[] }>(
+    `/api/football/competitions/${competition.code}/standings`,
+    { revalidate: 3600 },
+  );
+  if (!result.ok) {
+    console.error(`Football standings request failed (HTTP ${result.status}).`);
   }
+  const standings: Standing[] = result.ok ? result.data.standings?.[0]?.table ?? [] : [];
   if (!standings.length) return <StandingsMessage />;
 
   return (

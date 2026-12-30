@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:unit": "node -e \"const fs=require('fs'),{execSync}=require('child_process');let code=0;try{execSync('npx tsc --noEmit false --outDir .tmp-test --module commonjs --moduleResolution node --target ES2022 --esModuleInterop --skipLibCheck src/lib/cache.test.ts src/app/sports/football/fixtures/_components/canonical-fixtures.test.ts && node --test .tmp-test/lib/cache.test.js .tmp-test/app/sports/football/fixtures/_components/canonical-fixtures.test.js',{stdio:'inherit'})}catch(e){code=e.status||1}finally{fs.rmSync('.tmp-test',{recursive:true,force:true})}process.exit(code)\""
   },
   "dependencies": {
     "next": "16.4.5",

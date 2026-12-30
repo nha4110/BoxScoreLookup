@@ -43,6 +43,7 @@
 /playwright-report/
 /test-results/
 /__screenshots__/
+/.tmp-test/
 
 # ============================================================
 # Environment files and secrets

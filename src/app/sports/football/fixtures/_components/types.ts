@@ -1,12 +1,12 @@
 export type Competition = { code: string; slug: string; name: string };
 
-export type Team = { id: number; name: string; crest?: string; tla?: string };
+export type Team = { id: number | string; name: string; crest?: string; tla?: string };
 
 export type Match = {
-  id: number;
+  id: number | string;
   homeTeam: Team;
   awayTeam: Team;
-  competition: { id: number; name: string; code?: string };
+  competition: { id?: number; name: string; code?: string };
   utcDate: string;
   status: string;
   score?: { fullTime?: { home: number | null; away: number | null } };

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { backendGet } from "@/lib/backend-client";
 import { TeamProfileHeader } from "./_components/team-profile-header";
 import { TeamTabs } from "./_components/team-tabs";
 import type { Team, TeamMatch } from "./_components/types";
@@ -29,25 +30,17 @@ function isTeamMatch(value: unknown): value is TeamMatch {
 }
 
 async function fetchApi(endpoint: string, revalidate = 900): Promise<ApiResult> {
-  try {
-    const response = await fetch(endpoint, {
-      headers: { "X-Backend-Secret": process.env.BACKEND_SECRET || "nha4110" },
-      next: { revalidate },
-    });
-    const payload: unknown = await response.json();
-    return response.ok
-      ? { payload, error: null }
-      : {
-          payload,
-          error:
-            response.status === 429
-              ? "Team data is temporarily rate-limited. Please try again shortly."
-              : `Team data could not be loaded (HTTP ${response.status}).`,
-        };
-  } catch (error) {
-    console.error("Unable to load football team data:", error);
-    return { payload: null, error: "A network error prevented team data from loading." };
+  const result = await backendGet<unknown>(endpoint, { revalidate });
+  if (!result.ok) {
+    return {
+      payload: null,
+      error:
+        result.status === 429
+          ? "Team data is temporarily rate-limited. Please try again shortly."
+          : result.message,
+    };
   }
+  return { payload: result.data, error: null };
 }
 
 function isTeam(value: unknown): value is Team {
@@ -81,7 +74,7 @@ async function TeamStatsContent({
   const { teamId, teamName } = await searchParams;
   const isValidId = teamId && /^\d+$/.test(teamId);
   const requestedName = teamName?.trim();
-  const baseUrl = `${process.env.BACKEND_URL || "https://boxscore-backend.fly.dev"}/api/football/teams`;
+  const baseUrl = "/api/football/teams";
   let team: Team | null = null;
   let teamResult: ApiResult = { payload: null, error: null };
   let matchesResult: ApiResult = { payload: null, error: null };

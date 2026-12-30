@@ -1,3 +1,5 @@
+import { CanonicalFixturesClient } from "./canonical-fixtures-client";
+import { VERIFIED_SEASON_IDS } from "./canonical-fixtures";
 import { fetchMatches, matchesUrl, shiftDate, sortAndNormalizeMatches } from "./fixtures-data";
 import { LocalFixturesList } from "./local-fixtures-list";
 import type { Competition } from "./types";
@@ -17,6 +19,17 @@ export async function FixturesList({
   date: string;
   competition: Competition;
 }) {
+  const verifiedSeason = VERIFIED_SEASON_IDS[competition.code];
+  if (verifiedSeason !== undefined) {
+    return (
+      <CanonicalFixturesClient
+        competition={competition.code}
+        season={verifiedSeason}
+        selectedDate={date}
+      />
+    );
+  }
+
   const result = await fetchMatches(
     matchesUrl(shiftDate(date, -1), shiftDate(date, 1), competition),
   );

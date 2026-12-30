@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { cacheLife } from "next/cache";
 import { connection } from "next/server";
+import { backendGet } from "@/lib/backend-client";
 
 type Team = {
   id: number;
@@ -73,17 +74,14 @@ async function fetchMatchData(
 ): Promise<MatchDetails> {
   "use cache";
 
-  const response = await fetch(
-    `${process.env.BACKEND_URL || "https://boxscore-backend.fly.dev"}/api/football/matches/${matchId}`,
-    {
-      headers: { "X-Backend-Secret": process.env.BACKEND_SECRET || "nha4110" },
-    },
-  );
-  if (!response.ok) {
-    throw new Error(`Football match request failed (HTTP ${response.status}).`);
+  const result = await backendGet<unknown>(`/api/football/matches/${matchId}`, {
+    revalidate: false,
+  });
+  if (!result.ok) {
+    throw new Error(result.message);
   }
 
-  const payload: unknown = await response.json();
+  const payload = result.data;
   if (!isMatchDetails(payload)) {
     throw new Error("The API response did not contain valid match details.");
   }

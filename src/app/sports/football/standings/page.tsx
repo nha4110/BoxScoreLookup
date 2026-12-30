@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { backendGet } from "@/lib/backend-client";
 
 type Competition = {
   code: string;
@@ -39,24 +40,15 @@ async function StandingsTable({
   let standings: Standing[] = [];
   let errorMessage: string | null = null;
 
-  try {
-    const response = await fetch(
-      `${process.env.BACKEND_URL || "https://boxscore-backend.fly.dev"}/api/football/competitions/${competition.code}/standings`,
-      {
-        headers: { "X-Backend-Secret": process.env.BACKEND_SECRET || "nha4110" },
-        next: { revalidate: 60 },
-      },
-    );
+  const result = await backendGet<StandingsResponse>(
+    `/api/football/competitions/${competition.code}/standings`,
+    { revalidate: 60 },
+  );
 
-    if (!response.ok) {
-      errorMessage = `Football API request failed (HTTP ${response.status}).`;
-    } else {
-      const data: StandingsResponse = await response.json();
-      standings = data.standings?.[0]?.table ?? [];
-    }
-  } catch (error) {
-    console.error(`Unable to load ${competition.name} standings:`, error);
-    errorMessage = "Unable to load standings. Please try again later.";
+  if (!result.ok) {
+    errorMessage = result.message;
+  } else {
+    standings = result.data.standings?.[0]?.table ?? [];
   }
 
   if (errorMessage) {

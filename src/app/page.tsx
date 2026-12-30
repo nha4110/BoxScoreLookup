@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { backendGet } from "@/lib/backend-client";
 
 export const instant = false;
 
@@ -25,25 +26,15 @@ const FEATURED_LEAGUES = [
 ];
 
 async function getLeagueStandings(code: string): Promise<Standing[]> {
-  try {
-    const response = await fetch(
-      `${process.env.BACKEND_URL || "https://boxscore-backend.fly.dev"}/api/football/competitions/${code}/standings`,
-      {
-        headers: { "X-Backend-Secret": process.env.BACKEND_SECRET || "nha4110" },
-        next: { revalidate: 3600 },
-      },
-    );
-    if (!response.ok) {
-      console.error(`Homepage ${code} standings request failed (HTTP ${response.status}).`);
-      return [];
-    }
-
-    const data: { standings?: { table?: Standing[] }[] } = await response.json();
-    return data.standings?.[0]?.table ?? [];
-  } catch (error) {
-    console.error(`Unable to load homepage ${code} standings:`, error);
+  const result = await backendGet<{ standings?: { table?: Standing[] }[] }>(
+    `/api/football/competitions/${code}/standings`,
+    { revalidate: 3600 },
+  );
+  if (!result.ok) {
+    console.error(`Homepage ${code} standings request failed (HTTP ${result.status}).`);
     return [];
   }
+  return result.data.standings?.[0]?.table ?? [];
 }
 
 function LeagueTicker({ standings }: { standings: Standing[] }) {
