@@ -1,11 +1,32 @@
+# syntax=docker/dockerfile:1
 FROM maven:3.9-eclipse-temurin-21-alpine AS build
 
 WORKDIR /workspace
 COPY pom.xml .
-RUN mvn -B -ntp dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 \
+    sh -c 'delay=5; for attempt in 1 2 3 4 5; do \
+      if mvn -B -ntp dependency:go-offline; then exit 0; fi; \
+      if [ "$attempt" -eq 5 ]; then \
+        echo "Maven dependency:go-offline failed after 5 attempts." >&2; \
+        exit 1; \
+      fi; \
+      echo "Maven dependency:go-offline failed (attempt $attempt/5); retrying in ${delay}s..." >&2; \
+      sleep "$delay"; \
+      delay=$((delay * 2)); \
+    done'
 
 COPY src ./src
-RUN mvn -B -ntp package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 \
+    sh -c 'delay=5; for attempt in 1 2 3 4 5; do \
+      if mvn -B -ntp package -DskipTests; then exit 0; fi; \
+      if [ "$attempt" -eq 5 ]; then \
+        echo "Maven package failed after 5 attempts." >&2; \
+        exit 1; \
+      fi; \
+      echo "Maven package failed (attempt $attempt/5); retrying in ${delay}s..." >&2; \
+      sleep "$delay"; \
+      delay=$((delay * 2)); \
+    done'
 
 FROM eclipse-temurin:21-jre-alpine AS runtime
 
