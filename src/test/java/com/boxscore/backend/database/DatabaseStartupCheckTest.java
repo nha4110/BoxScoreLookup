@@ -1,6 +1,8 @@
 package com.boxscore.backend.database;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -38,31 +40,79 @@ class DatabaseStartupCheckTest {
     }
 
     @Test
-    void temporaryConnectionFailureDoesNotExposeDriverDetails() throws SQLException {
+    void temporaryConnectionFailurePreservesCauseWithoutExposingDriverDetailsInTopLevelMessage() throws SQLException {
         DataSourceProperties properties = configuredProperties();
         DataSource dataSource = mock(DataSource.class);
-        when(dataSource.getConnection()).thenThrow(new SQLException("sensitive driver detail"));
+        SQLException rootFailure = new SQLException("sensitive driver detail", "08001", 1234);
+        when(dataSource.getConnection()).thenThrow(rootFailure);
         DatabaseStartupCheck check = new DatabaseStartupCheck(properties, dataSource);
 
         assertThatThrownBy(() -> check.run(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("verify datasource configuration and network access")
-                .hasNoCause()
+                .hasCause(rootFailure)
                 .hasMessageNotContaining("sensitive driver detail");
     }
 
     @Test
-    void runtimePoolFailureIsSanitized() throws SQLException {
+    void runtimePoolFailurePreservesCauseWithoutExposingPoolDetailsInTopLevelMessage() throws SQLException {
         DataSourceProperties properties = configuredProperties();
         DataSource dataSource = mock(DataSource.class);
-        when(dataSource.getConnection()).thenThrow(new IllegalArgumentException("sensitive pool detail"));
+        IllegalArgumentException rootFailure = new IllegalArgumentException("sensitive pool detail");
+        when(dataSource.getConnection()).thenThrow(rootFailure);
         DatabaseStartupCheck check = new DatabaseStartupCheck(properties, dataSource);
 
         assertThatThrownBy(() -> check.run(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("connectivity check failed")
-                .hasNoCause()
+                .hasCause(rootFailure)
                 .hasMessageNotContaining("sensitive pool detail");
+    }
+
+    @Test
+    void runtimeExceptionWrappingSqlExceptionPreservesCauseAndExtractsDiagnostics() throws SQLException {
+        DataSourceProperties properties = configuredProperties();
+        DataSource dataSource = mock(DataSource.class);
+        SQLException sqlCause = new SQLException("sensitive cause", "28P01", 7);
+        RuntimeException wrapper = new RuntimeException("sensitive wrapper", sqlCause);
+        when(dataSource.getConnection()).thenThrow(wrapper);
+        DatabaseStartupCheck check = new DatabaseStartupCheck(properties, dataSource);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("verify datasource configuration and network access")
+                .hasCause(wrapper)
+                .hasMessageNotContaining("sensitive wrapper")
+                .hasMessageNotContaining("sensitive cause");
+        assertSame(sqlCause, DatabaseStartupCheck.findSqlException(wrapper));
+    }
+
+    @Test
+    void nestedSqlExceptionViaNextExceptionPreservesCauseAndExtractsDiagnostics() throws SQLException {
+        DataSourceProperties properties = configuredProperties();
+        DataSource dataSource = mock(DataSource.class);
+        SQLException outer = new SQLException("sensitive outer", null, 0);
+        SQLException inner = new SQLException("sensitive inner", "08006", 42);
+        outer.setNextException(inner);
+        when(dataSource.getConnection()).thenThrow(outer);
+        DatabaseStartupCheck check = new DatabaseStartupCheck(properties, dataSource);
+
+        assertThatThrownBy(() -> check.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("verify datasource configuration and network access")
+                .hasCause(outer)
+                .hasMessageNotContaining("sensitive outer")
+                .hasMessageNotContaining("sensitive inner");
+        assertSame(inner, DatabaseStartupCheck.findSqlException(outer));
+    }
+
+    @Test
+    void cyclicExceptionChainWithoutSqlStateTerminatesSafely() {
+        RuntimeException first = new RuntimeException("first");
+        RuntimeException second = new RuntimeException("second", first);
+        first.initCause(second);
+
+        assertNull(DatabaseStartupCheck.findSqlException(first));
     }
 
     @Test

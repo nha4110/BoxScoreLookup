@@ -2,9 +2,16 @@ package com.boxscore.backend.database;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 import javax.sql.DataSource;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
@@ -13,6 +20,8 @@ import org.springframework.util.StringUtils;
 
 @Component
 public class DatabaseStartupCheck implements ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(DatabaseStartupCheck.class);
 
     private final DataSourceProperties dataSourceProperties;
     private final DataSource dataSource;
@@ -33,10 +42,61 @@ public class DatabaseStartupCheck implements ApplicationRunner {
                 throw new IllegalStateException("PostgreSQL connectivity check failed; application startup aborted.");
             }
         } catch (SQLException | RuntimeException exception) {
-            // Hikari/driver errors can include connection details; emit only a safe summary.
+            // Hikari/driver errors can include connection details; log only safe metadata and preserve cause.
+            SQLException sqlException = findSqlException(exception);
+            String sqlState = sqlException != null && StringUtils.hasText(sqlException.getSQLState())
+                    ? sqlException.getSQLState()
+                    : "none";
+            String vendorCode = sqlException != null
+                    ? Integer.toString(sqlException.getErrorCode())
+                    : "none";
+            String causeClass = exception.getCause() != null
+                    ? exception.getCause().getClass().getName()
+                    : "none";
+            log.error(
+                    "PostgreSQL connectivity check failed: exceptionClass={}, sqlState={}, vendorCode={}, causeClass={}",
+                    exception.getClass().getName(),
+                    sqlState,
+                    vendorCode,
+                    causeClass);
             throw new IllegalStateException(
-                    "PostgreSQL connectivity check failed; verify datasource configuration and network access.");
+                    "PostgreSQL connectivity check failed; verify datasource configuration and network access.",
+                    exception);
         }
+    }
+
+    static SQLException findSqlException(Throwable root) {
+        if (root == null) {
+            return null;
+        }
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Throwable> queue = new ArrayDeque<>();
+        queue.add(root);
+        SQLException firstSqlException = null;
+
+        while (!queue.isEmpty()) {
+            Throwable current = queue.removeFirst();
+            if (!visited.add(current)) {
+                continue;
+            }
+            if (current instanceof SQLException sqlException) {
+                if (StringUtils.hasText(sqlException.getSQLState())) {
+                    return sqlException;
+                }
+                if (firstSqlException == null) {
+                    firstSqlException = sqlException;
+                }
+                SQLException nextException = sqlException.getNextException();
+                if (nextException != null && !visited.contains(nextException)) {
+                    queue.addLast(nextException);
+                }
+            }
+            Throwable cause = current.getCause();
+            if (cause != null && !visited.contains(cause)) {
+                queue.addLast(cause);
+            }
+        }
+        return firstSqlException;
     }
 
     private static void requireConfigured(String value, String variableName) {
