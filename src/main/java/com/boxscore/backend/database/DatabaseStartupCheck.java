@@ -53,12 +53,14 @@ public class DatabaseStartupCheck implements ApplicationRunner {
             String causeClass = exception.getCause() != null
                     ? exception.getCause().getClass().getName()
                     : "none";
+            String sanitizedMessage = sanitizeMessage(sqlException != null ? sqlException : exception);
             log.error(
-                    "PostgreSQL connectivity check failed: exceptionClass={}, sqlState={}, vendorCode={}, causeClass={}",
+                    "PostgreSQL connectivity check failed: exceptionClass={}, sqlState={}, vendorCode={}, causeClass={}, sanitizedMessage={}",
                     exception.getClass().getName(),
                     sqlState,
                     vendorCode,
-                    causeClass);
+                    causeClass,
+                    sanitizedMessage);
             throw new IllegalStateException(
                     "PostgreSQL connectivity check failed; verify datasource configuration and network access.",
                     exception);
@@ -97,6 +99,19 @@ public class DatabaseStartupCheck implements ApplicationRunner {
             }
         }
         return firstSqlException;
+    }
+
+    private static String sanitizeMessage(Throwable throwable) {
+        if (throwable == null || !StringUtils.hasText(throwable.getMessage())) {
+            return "none";
+        }
+        String sanitized = throwable.getMessage()
+                .replaceAll("jdbc:[^\\s]+", "jdbc:[REDACTED]")
+                .replaceAll("(?i)(password|passwd|pwd|secret|token|apikey|api_key)\\s*=\\s*[^\\s,;]+", "$1=[REDACTED]")
+                .replaceAll("(?i)(user|username)\\s*=\\s*[^\\s,;]+", "$1=[REDACTED]")
+                .replaceAll("[\\r\\n]+", " ")
+                .trim();
+        return sanitized.length() > 200 ? sanitized.substring(0, 200) + "..." : sanitized;
     }
 
     private static void requireConfigured(String value, String variableName) {
