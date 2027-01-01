@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackendWakeup } from "@/components/backend-wakeup";
 import { backendGet } from "@/lib/backend-client";
 
 export const instant = false;
@@ -315,6 +316,7 @@ export default async function Home() {
 
   return (
     <main className="w-full flex-1">
+      <BackendWakeup />
       <div className="mx-auto w-full max-w-6xl space-y-6 px-5 py-7 sm:px-8 sm:py-12">
         <LeagueTicker standings={standings} />
         <section className="grid gap-6 lg:grid-cols-[0.85fr_1.15fr]">

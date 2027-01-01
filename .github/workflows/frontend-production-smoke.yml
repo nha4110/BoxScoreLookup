@@ -1,0 +1,71 @@
+# Verifies live connectivity through Vercel (/api/v1/health) to Render (/health).
+# This checks only the public wake-up/health path, not fixture ingestion or homepage data freshness.
+name: Frontend Production Smoke Test
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+  schedule:
+    - cron: '0 */6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  production-smoke:
+    name: Verify Vercel-to-Render health route
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    steps:
+      - name: Probe Vercel production health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          URL="https://boxscorelookup.vercel.app/api/v1/health"
+          MAX_ATTEMPTS=5
+          SLEEP_SECONDS=20
+          PER_REQUEST_TIMEOUT=65
+          LAST_STATUS="none"
+          LAST_CURL_EXIT=0
+
+          for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+            echo "Attempt ${attempt}/${MAX_ATTEMPTS}: GET ${URL}"
+            BODY_FILE="$(mktemp)"
+            set +e
+            HTTP_STATUS="$(curl -sS -o "$BODY_FILE" -w "%{http_code}" --max-time "$PER_REQUEST_TIMEOUT" "$URL")"
+            CURL_EXIT=$?
+            set -e
+
+            if [ "$CURL_EXIT" -eq 0 ] && [ "$HTTP_STATUS" -eq 200 ]; then
+              if node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));if(d && d.ok === true){process.exit(0)}process.exit(1)" "$BODY_FILE" 2>/dev/null; then
+                rm -f "$BODY_FILE"
+                echo "PASS: Vercel production health route successfully reached Render."
+                exit 0
+              fi
+              echo "Unexpected JSON payload on HTTP 200."
+              LAST_STATUS="200"
+            else
+              LAST_STATUS="${HTTP_STATUS:-none}"
+              LAST_CURL_EXIT="$CURL_EXIT"
+              echo "Attempt ${attempt} failed (curlExit=${CURL_EXIT}, httpStatus=${LAST_STATUS})."
+            fi
+
+            rm -f "$BODY_FILE"
+
+            if [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
+              if [ "$CURL_EXIT" -ne 0 ] || [ "$LAST_STATUS" = "404" ] || [ "$LAST_STATUS" = "502" ] || [ "$LAST_STATUS" = "503" ] || [ "$LAST_STATUS" = "504" ]; then
+                echo "Retrying in ${SLEEP_SECONDS}s..."
+                sleep "$SLEEP_SECONDS"
+                continue
+              fi
+              echo "Non-retryable HTTP status ${LAST_STATUS}; failing fast."
+              break
+            fi
+          done
+
+          echo "FAIL: Vercel-to-Render health check failed (lastHttpStatus=${LAST_STATUS}, lastCurlExit=${LAST_CURL_EXIT})." >&2
+          exit 1
